@@ -1,0 +1,39 @@
+name: build
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Build exe
+        run: cargo build --release
+
+      - name: Make installer
+        shell: pwsh
+        run: |
+          $paths = "${env:ProgramFiles(x86)}\Inno Setup *\ISCC.exe", "$env:ProgramFiles\Inno Setup *\ISCC.exe"
+          $iscc = Get-ChildItem $paths -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            $iscc = Get-ChildItem $paths -ErrorAction SilentlyContinue | Select-Object -First 1
+          }
+          & $iscc.FullName installer.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item target\release\sc-client.exe .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sc-client
+          path: |
+            SC-Client-Setup.exe
+            sc-client.exe
+          if-no-files-found: error
