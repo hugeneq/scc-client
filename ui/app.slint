@@ -108,7 +108,7 @@ component Field inherits Rectangle {
     border-radius: 23px;
     background: input.has-focus ? Theme.hover : Theme.raised;
     TouchArea {
-        mouse-cursor: text;
+        mouse-cursor: MouseCursor.text;
         clicked => { input.focus(); }
     }
     if root.search: Icon {
@@ -381,8 +381,6 @@ export component App inherits Window {
         root.section = index;
         root.section-changed(index);
     }
-
-    animate tint { duration: 350ms; }
 
     init => { Palette.color-scheme = ColorScheme.dark; }
 
