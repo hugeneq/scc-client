@@ -150,7 +150,7 @@ export component App inherits Window {
                 horizontal-stretch: 1;
                 Text { text: root.heading; color: white; font-size: 26px; font-weight: 700; overflow: elide; }
                 if root.section == 0: LineEdit {
-                    placeholder-text: "Название или артист, потом Enter";
+                    placeholder-text: "Название, артист или ссылка на плейлист, потом Enter";
                     accepted(text) => { root.search(text); }
                 }
                 Text { text: root.status; color: #ff9f0a; wrap: word-wrap; }

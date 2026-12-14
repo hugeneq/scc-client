@@ -110,18 +110,17 @@ fn items(v: &Value) -> &[Value] {
         .unwrap_or(&[])
 }
 
+fn track(t: &Value) -> Option<Track> {
+    Some(Track {
+        source: Source::Cloud(t["urn"].as_str()?.to_string()),
+        title: t["title"].as_str().unwrap_or("Без названия").to_string(),
+        artist: t["user"]["username"].as_str().unwrap_or("").to_string(),
+        ms: t["duration"].as_u64().unwrap_or(0),
+    })
+}
+
 fn tracks(v: &Value) -> Vec<Track> {
-    items(v)
-        .iter()
-        .filter_map(|t| {
-            Some(Track {
-                source: Source::Cloud(t["urn"].as_str()?.to_string()),
-                title: t["title"].as_str().unwrap_or("Без названия").to_string(),
-                artist: t["user"]["username"].as_str().unwrap_or("").to_string(),
-                ms: t["duration"].as_u64().unwrap_or(0),
-            })
-        })
-        .collect()
+    items(v).iter().filter_map(track).collect()
 }
 
 // из HLS-плейлиста достаём ссылки на куски по порядку
@@ -286,8 +285,43 @@ impl Api {
     }
 
     pub fn playlist(&self, urn: &str) -> Result<Vec<Track>, String> {
-        let query = [("access", "playable"), ("linked_partitioning", "true")];
-        Ok(tracks(&self.json(&format!("/playlists/{urn}/tracks"), &query)?))
+        let query = [
+            ("access", "playable"),
+            ("limit", "200"),
+            ("linked_partitioning", "true"),
+        ];
+        let mut page = self.json(&format!("/playlists/{urn}/tracks"), &query)?;
+        let mut out = tracks(&page);
+        // длинные плейлисты приходят страницами
+        for _ in 0..9 {
+            let Some(next) = page["next_href"].as_str() else {
+                break;
+            };
+            let url = Url::parse(next).map_err(bad_url)?;
+            page = self.get(url)?.json().map_err(net)?;
+            out.extend(tracks(&page));
+        }
+        Ok(out)
+    }
+
+    // вставленная ссылка: плейлист (альбом) или отдельный трек
+    pub fn open_link(&self, link: &str) -> Result<(String, Vec<Track>), String> {
+        let link = link.trim();
+        let link = if link.starts_with("http") {
+            link.to_string()
+        } else {
+            format!("https://{link}")
+        };
+        let found = self.json("/resolve", &[("url", link.as_str())])?;
+        let title = found["title"].as_str().unwrap_or("По ссылке").to_string();
+        match found["kind"].as_str() {
+            Some("playlist") => {
+                let urn = found["urn"].as_str().ok_or("Плейлист не найден")?;
+                Ok((title, self.playlist(urn)?))
+            }
+            Some("track") => Ok((title, track(&found).into_iter().collect())),
+            _ => Err("Это не ссылка на плейлист или трек".to_string()),
+        }
     }
 
     // скачивает куски потока в один временный файл; None, если уже выбрали другой трек

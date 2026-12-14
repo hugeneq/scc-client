@@ -49,6 +49,7 @@ struct State {
 
 enum Browse {
     Search(String),
+    Link(String), // ссылка на плейлист или трек: открыть и сразу играть
     Mine,
     Playlist(String, String),
     Files,
@@ -172,8 +173,10 @@ fn browse_worker(
     views: Arc<AtomicU64>,
 ) {
     for (view, job) in jobs {
+        let autoplay = matches!(job, Browse::Link(_));
         let result = match job {
             Browse::Search(q) => api.search(&q).map(|t| (format!("Поиск: {q}"), t, None)),
+            Browse::Link(link) => api.open_link(&link).map(|(title, t)| (title, t, None)),
             Browse::Mine => api.mine().map(|(t, p)| ("Лайки".to_string(), t, Some(p))),
             Browse::Playlist(urn, title) => api.playlist(&urn).map(|t| (title, t, None)),
             Browse::Files => Ok(("Музыка на компьютере".to_string(), local_files(), None)),
@@ -199,7 +202,11 @@ fn browse_worker(
                     };
                     app.set_heading(heading.into());
                     app.set_status(note.into());
+                    let play_now = autoplay && !tracks.is_empty();
                     set_rows(&app, &state, tracks);
+                    if play_now {
+                        app.invoke_play_row(0);
+                    }
                 });
             }
             Err(error) => status(&ui, error),
@@ -326,7 +333,12 @@ fn main() -> Result<(), slint::PlatformError> {
             }
             let view = views.fetch_add(1, Ordering::SeqCst) + 1;
             status(&ui, "Ищу…");
-            let _ = browse.send((view, Browse::Search(query)));
+            let job = if query.contains("soundcloud.com/") {
+                Browse::Link(query)
+            } else {
+                Browse::Search(query)
+            };
+            let _ = browse.send((view, job));
         });
     }
     {
