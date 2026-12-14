@@ -480,7 +480,7 @@ export component App inherits Window {
                     if root.section != 3: HorizontalLayout {
                         alignment: start;
                         Field {
-                            width: min(560px, main.width - 48px);
+                            width: 560px;
                             search: true;
                             placeholder: "Трек, артист или ссылка на плейлист";
                             accepted(value) => { root.search(value); }
@@ -555,11 +555,11 @@ export component App inherits Window {
                         Text { text: "Ключи берутся на developers.soundcloud.com (нужна Artist Pro) и хранятся только на этом компьютере."; color: Theme.muted; wrap: word-wrap; }
                         Rectangle { height: 10px; }
                         Text { text: "Client ID"; color: Theme.muted; font-size: 13px; font-weight: 600; }
-                        Field { width: min(560px, main.width - 64px); text <=> root.client-id; }
+                        Field { width: 560px; text <=> root.client-id; }
                         Text { text: "Client Secret"; color: Theme.muted; font-size: 13px; font-weight: 600; }
-                        Field { width: min(560px, main.width - 64px); input-type: InputType.password; text <=> root.client-secret; }
+                        Field { width: 560px; input-type: InputType.password; text <=> root.client-secret; }
                         Text { text: "Ссылка на твой профиль"; color: Theme.muted; font-size: 13px; font-weight: 600; }
-                        Field { width: min(560px, main.width - 64px); placeholder: "https://soundcloud.com/имя"; text <=> root.profile; }
+                        Field { width: 560px; placeholder: "https://soundcloud.com/имя"; text <=> root.profile; }
                         Rectangle { height: 10px; }
                         HorizontalLayout {
                             alignment: start;
