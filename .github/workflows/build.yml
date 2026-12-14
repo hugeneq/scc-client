@@ -61,6 +61,16 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Copy-Item target\release\sc-client.exe .
 
+      - name: Smoke test (starts, stays alive, memory)
+        shell: pwsh
+        run: |
+          $p = Start-Process .\sc-client.exe -PassThru
+          Start-Sleep -Seconds 12
+          if ($p.HasExited) { throw "sc-client.exe closed on start, code $($p.ExitCode)" }
+          $p.Refresh()
+          "MEMORY working set {0:N1} MB, private {1:N1} MB" -f ($p.WorkingSet64 / 1MB), ($p.PrivateMemorySize64 / 1MB)
+          Stop-Process -Id $p.Id
+
       - uses: actions/upload-artifact@v4
         with:
           name: sc-client
