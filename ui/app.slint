@@ -264,16 +264,23 @@ component TrackRow inherits Rectangle {
     in property <bool> current;
     in property <bool> playing;
     callback clicked;
-    height: 60px;
-    border-radius: 12px;
-    background: root.current ? #ffffff14 : touch.has-hover ? #ffffff0c : transparent;
+    height: 62px;
+    Rectangle {
+        x: 0px;
+        y: 1px;
+        width: parent.width - 12px;
+        height: parent.height - 2px;
+        border-radius: 12px;
+        background: root.current ? #ffffff14 : touch.has-hover ? #ffffff0c : transparent;
+    }
     touch := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
     HorizontalLayout {
-        padding: 8px;
-        padding-right: 22px;
+        padding: 9px;
+        padding-left: 8px;
+        padding-right: 30px;
         spacing: 14px;
         Rectangle {
             width: 28px;
@@ -555,11 +562,20 @@ export component App inherits Window {
                         Text { text: "Ключи берутся на developers.soundcloud.com (нужна Artist Pro) и хранятся только на этом компьютере."; color: Theme.muted; wrap: word-wrap; }
                         Rectangle { height: 10px; }
                         Text { text: "Client ID"; color: Theme.muted; font-size: 13px; font-weight: 600; }
-                        Field { width: 560px; text <=> root.client-id; }
+                        HorizontalLayout {
+                            alignment: start;
+                            Field { width: 560px; text <=> root.client-id; }
+                        }
                         Text { text: "Client Secret"; color: Theme.muted; font-size: 13px; font-weight: 600; }
-                        Field { width: 560px; input-type: InputType.password; text <=> root.client-secret; }
+                        HorizontalLayout {
+                            alignment: start;
+                            Field { width: 560px; input-type: InputType.password; text <=> root.client-secret; }
+                        }
                         Text { text: "Ссылка на твой профиль"; color: Theme.muted; font-size: 13px; font-weight: 600; }
-                        Field { width: 560px; placeholder: "https://soundcloud.com/имя"; text <=> root.profile; }
+                        HorizontalLayout {
+                            alignment: start;
+                            Field { width: 560px; placeholder: "https://soundcloud.com/имя"; text <=> root.profile; }
+                        }
                         Rectangle { height: 10px; }
                         HorizontalLayout {
                             alignment: start;
@@ -572,7 +588,7 @@ export component App inherits Window {
                 if root.status != "": Rectangle {
                     x: (parent.width - self.width) / 2;
                     y: parent.height - self.height - 12px;
-                    width: min(parent.width - 48px, 520px);
+                    width: min(parent.width - 48px, message.preferred-width + 56px);
                     height: message.preferred-height + 22px;
                     border-radius: 14px;
                     background: #2c2c32;

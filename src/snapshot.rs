@@ -6,7 +6,7 @@ use slint::{ComponentHandle, Image, ModelRc, SharedString, TimerMode, VecModel};
 
 use crate::{cover, App, Row};
 
-const SCENES: [&str; 3] = ["playlist", "welcome", "settings"];
+const SCENES: [&str; 4] = ["playlist", "welcome", "settings", "files-small"];
 
 fn art(size: u32, base: [u8; 3], shape: [u8; 3], seed: u32) -> cover::Pixels {
     let mut pixels = cover::Pixels::new(size, size);
@@ -76,9 +76,33 @@ fn scene(app: &App, number: usize) {
             app.set_rows(ModelRc::new(VecModel::from(Vec::<Row>::new())));
             app.set_section(0);
         }
-        _ => {
+        2 => {
             app.set_section(3);
             app.set_status("Сохранено".into());
+        }
+        // самое маленькое окно и файлы без обложек
+        _ => {
+            app.window().set_size(slint::LogicalSize::new(940.0, 600.0));
+            let rows: Vec<Row> = demo
+                .iter()
+                .enumerate()
+                .map(|(i, &(title, ..))| Row {
+                    id: i.to_string().into(),
+                    title: title.into(),
+                    sub: "Файл на компьютере".into(),
+                    time: "".into(),
+                    cover: Image::default(),
+                    has_cover: false,
+                })
+                .collect();
+            app.set_rows(ModelRc::new(VecModel::from(rows)));
+            app.set_section(2);
+            app.set_status("".into());
+            app.set_tint(slint::Color::from_rgb_u8(0x2a, 0x27, 0x1c));
+            app.set_has_hero_cover(false);
+            app.set_kicker("На этом компьютере".into());
+            app.set_heading("Моя музыка".into());
+            app.set_meta("6 треков".into());
         }
     }
 }
