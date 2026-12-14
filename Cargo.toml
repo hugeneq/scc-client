@@ -9,8 +9,12 @@ build = "build.rs"
 slint = { version = "1.8", default-features = false, features = ["compat-1-2", "std", "backend-winit", "renderer-software"] }
 reqwest = { version = "0.12", features = ["blocking", "json"] }
 serde_json = "1"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 # звук играет встроенный плеер Windows, свои декодеры не тащим
 windows = { version = "0.58", features = ["Foundation", "Media_Core", "Media_Playback", "Storage", "Storage_Streams"] }
+
+[features]
+snapshot = [] # снимки интерфейса на сборочном сервере
 
 [build-dependencies]
 slint-build = "1.8"

@@ -2,7 +2,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod api;
+mod cover;
 mod player;
+#[cfg(feature = "snapshot")]
+mod snapshot;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -10,7 +13,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
+use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak};
 
 slint::include_modules!();
 
@@ -26,6 +29,7 @@ struct Track {
     title: String,
     artist: String,
     ms: u64,
+    art: String, // ссылка на обложку, у файлов пусто
 }
 
 impl Track {
@@ -45,6 +49,13 @@ struct State {
     started: bool,                    // выбирали ли уже трек
     current_ms: u64,                  // длина текущего трека
     playlists: Vec<(String, String)>, // (urn, название)
+    epoch: u64,                       // номер списка, чтобы не клеить чужие обложки
+    covers: Option<Sender<CoverJob>>,
+}
+
+struct CoverJob {
+    epoch: u64,
+    items: Vec<(usize, String)>, // (строка списка, ссылка)
 }
 
 enum Browse {
@@ -79,6 +90,18 @@ impl Deck {
         let number = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
         let _ = self.player.send(player::Cmd::Stop);
         app.set_now_id(track.id().into());
+        let id = track.id();
+        let shown = app.get_rows().iter().find(|row| row.id.as_str() == id);
+        match shown {
+            Some(row) => {
+                app.set_now_cover(row.cover);
+                app.set_has_now_cover(row.has_cover);
+            }
+            None => {
+                app.set_now_cover(Image::default());
+                app.set_has_now_cover(false);
+            }
+        }
         app.set_now_title(track.title.as_str().into());
         app.set_now_artist(track.artist.as_str().into());
         app.set_progress(0.0);
@@ -108,6 +131,23 @@ fn status(ui: &Weak<App>, text: impl Into<String>) {
     let _ = ui.upgrade_in_event_loop(move |app| app.set_status(text.into()));
 }
 
+fn plural(n: usize) -> &'static str {
+    match (n % 10, n % 100) {
+        (1, h) if h != 11 => "трек",
+        (2..=4, h) if !(12..=14).contains(&h) => "трека",
+        _ => "треков",
+    }
+}
+
+fn length(ms: u64) -> String {
+    let minutes = ms / 60_000;
+    if minutes >= 60 {
+        format!("{} ч {} мин", minutes / 60, minutes % 60)
+    } else {
+        format!("{} мин", minutes.max(1))
+    }
+}
+
 fn set_rows(app: &App, state: &Arc<Mutex<State>>, tracks: Vec<Track>) {
     let rows: Vec<Row> = tracks
         .iter()
@@ -116,10 +156,80 @@ fn set_rows(app: &App, state: &Arc<Mutex<State>>, tracks: Vec<Track>) {
             title: t.title.as_str().into(),
             sub: t.artist.as_str().into(),
             time: if t.ms > 0 { clock(t.ms).into() } else { "".into() },
+            cover: Image::default(),
+            has_cover: false,
         })
         .collect();
-    state.lock().unwrap().shown = tracks;
+    let total: u64 = tracks.iter().map(|t| t.ms).sum();
+    let mut meta = format!("{} {}", tracks.len(), plural(tracks.len()));
+    if total > 0 {
+        meta = format!("{meta} · {}", length(total));
+    }
+    let items = tracks
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| !t.art.is_empty())
+        .map(|(i, t)| (i, t.art.clone()))
+        .collect();
+
+    app.set_hero_cover(Image::default());
+    app.set_has_hero_cover(false);
+    app.set_tint(slint::Color::from_rgb_u8(0x2a, 0x27, 0x1c));
+    app.set_meta(meta.into());
     app.set_rows(ModelRc::new(VecModel::from(rows)));
+
+    let mut state = state.lock().unwrap();
+    state.shown = tracks;
+    state.epoch += 1;
+    let epoch = state.epoch;
+    if let Some(covers) = &state.covers {
+        let _ = covers.send(CoverJob { epoch, items });
+    }
+}
+
+// поток обложек: сначала большая для шапки, потом по строкам
+fn cover_worker(jobs: Receiver<CoverJob>, api: api::Api, ui: Weak<App>, state: Arc<Mutex<State>>) {
+    for job in jobs {
+        let epoch = job.epoch;
+        let stale = || state.lock().unwrap().epoch != epoch;
+        if stale() {
+            continue;
+        }
+        if let Some((_, url)) = job.items.first() {
+            let hero = api.cover(url, true).ok().and_then(|b| cover::decode(&b, 296));
+            if let Some(pixels) = hero {
+                let state = state.clone();
+                let _ = ui.upgrade_in_event_loop(move |app| {
+                    if state.lock().unwrap().epoch != epoch {
+                        return;
+                    }
+                    app.set_tint(cover::tint(&pixels));
+                    app.set_hero_cover(Image::from_rgba8(pixels));
+                    app.set_has_hero_cover(true);
+                });
+            }
+        }
+        for (index, url) in &job.items {
+            if stale() {
+                break;
+            }
+            let Some(pixels) = api.cover(url, false).ok().and_then(|b| cover::decode(&b, 96)) else {
+                continue;
+            };
+            let (state, index) = (state.clone(), *index);
+            let _ = ui.upgrade_in_event_loop(move |app| {
+                if state.lock().unwrap().epoch != epoch {
+                    return;
+                }
+                let rows = app.get_rows();
+                if let Some(mut row) = rows.row_data(index) {
+                    row.cover = Image::from_rgba8(pixels);
+                    row.has_cover = true;
+                    rows.set_row_data(index, row);
+                }
+            });
+        }
+    }
 }
 
 fn scan(dir: &Path, depth: u32, out: &mut Vec<Track>) {
@@ -152,6 +262,7 @@ fn scan(dir: &Path, depth: u32, out: &mut Vec<Track>) {
                 title,
                 artist: "Файл на компьютере".to_string(),
                 ms: 0,
+                art: String::new(),
             });
         }
     }
@@ -174,19 +285,22 @@ fn browse_worker(
 ) {
     for (view, job) in jobs {
         let autoplay = matches!(job, Browse::Link(_));
+        // (надпись над заголовком, заголовок, треки, плейлисты)
         let result = match job {
-            Browse::Search(q) => api.search(&q).map(|t| (format!("Поиск: {q}"), t, None)),
-            Browse::Link(link) => api.open_link(&link).map(|(title, t)| (title, t, None)),
-            Browse::Mine => api.mine().map(|(t, p)| ("Лайки".to_string(), t, Some(p))),
-            Browse::Playlist(urn, title) => api.playlist(&urn).map(|t| (title, t, None)),
-            Browse::Files => Ok(("Музыка на компьютере".to_string(), local_files(), None)),
+            Browse::Search(q) => api.search(&q).map(|t| ("Поиск", q, t, None)),
+            Browse::Link(link) => api.open_link(&link).map(|(title, t)| ("По ссылке", title, t, None)),
+            Browse::Mine => api
+                .mine()
+                .map(|(t, p)| ("Коллекция", "Мне нравится".to_string(), t, Some(p))),
+            Browse::Playlist(urn, title) => api.playlist(&urn).map(|t| ("Плейлист", title, t, None)),
+            Browse::Files => Ok(("На этом компьютере", "Моя музыка".to_string(), local_files(), None)),
         };
         // пока грузили, пользователь мог уйти в другой раздел
         if views.load(Ordering::SeqCst) != view {
             continue;
         }
         match result {
-            Ok((heading, tracks, playlists)) => {
+            Ok((kicker, heading, tracks, playlists)) => {
                 let state = state.clone();
                 let _ = ui.upgrade_in_event_loop(move |app| {
                     if let Some(list) = playlists {
@@ -195,13 +309,10 @@ fn browse_worker(
                         state.lock().unwrap().playlists = list;
                         app.set_playlists(ModelRc::new(VecModel::from(names)));
                     }
-                    let note = if tracks.is_empty() {
-                        "Пусто".to_string()
-                    } else {
-                        format!("Треков: {}", tracks.len())
-                    };
+                    app.set_loading(false);
+                    app.set_status("".into());
+                    app.set_kicker(kicker.into());
                     app.set_heading(heading.into());
-                    app.set_status(note.into());
                     let play_now = autoplay && !tracks.is_empty();
                     set_rows(&app, &state, tracks);
                     if play_now {
@@ -209,7 +320,12 @@ fn browse_worker(
                     }
                 });
             }
-            Err(error) => status(&ui, error),
+            Err(error) => {
+                let _ = ui.upgrade_in_event_loop(move |app| {
+                    app.set_loading(false);
+                    app.set_status(error.into());
+                });
+            }
         }
     }
 }
@@ -226,6 +342,17 @@ fn load_worker(
         let stale = || generation.load(Ordering::SeqCst) != number;
         if stale() {
             continue;
+        }
+        if !track.art.is_empty() {
+            if let Some(pixels) = api.cover(&track.art, false).ok().and_then(|b| cover::decode(&b, 112)) {
+                let generation = generation.clone();
+                let _ = ui.upgrade_in_event_loop(move |app| {
+                    if generation.load(Ordering::SeqCst) == number {
+                        app.set_now_cover(Image::from_rgba8(pixels));
+                        app.set_has_now_cover(true);
+                    }
+                });
+            }
         }
         let result = match &track.source {
             Source::File(path) => Ok(Some(path.clone())),
@@ -262,14 +389,19 @@ fn on_player_event(app: &App, state: &Arc<Mutex<State>>, event: player::Event) {
 }
 
 fn main() -> Result<(), slint::PlatformError> {
-    api::clean_cache(None);
     let app = App::new()?;
+    #[cfg(feature = "snapshot")]
+    if let Some(dir) = std::env::var_os("SC_SNAPSHOT_DIR") {
+        return snapshot::run(&app, dir.into());
+    }
+    api::clean_cache(None);
     let api = api::Api::new();
     let state = Arc::new(Mutex::new(State::default()));
     let generation = Arc::new(AtomicU64::new(0));
     let views = Arc::new(AtomicU64::new(0));
 
     let (client_id, client_secret, profile) = api.settings();
+    app.set_has_keys(!client_id.is_empty() && !client_secret.is_empty());
     app.set_client_id(client_id.into());
     app.set_client_secret(client_secret.into());
     app.set_profile(profile.into());
@@ -285,6 +417,12 @@ fn main() -> Result<(), slint::PlatformError> {
 
     let (browse, browse_jobs) = mpsc::channel();
     let (loads, load_jobs) = mpsc::channel();
+    let (covers, cover_jobs) = mpsc::channel();
+    state.lock().unwrap().covers = Some(covers);
+    {
+        let (api, ui, state) = (api.clone(), app.as_weak(), state.clone());
+        thread::spawn(move || cover_worker(cover_jobs, api, ui, state));
+    }
     {
         let (api, ui, state, views) = (api.clone(), app.as_weak(), state.clone(), views.clone());
         thread::spawn(move || browse_worker(browse_jobs, api, ui, state, views));
@@ -311,15 +449,13 @@ fn main() -> Result<(), slint::PlatformError> {
             let view = views.fetch_add(1, Ordering::SeqCst) + 1;
             app.set_status("".into());
             set_rows(&app, &state, Vec::new());
-            let (heading, job) = match section {
-                0 => ("Поиск", None),
-                1 => ("Лайки", Some(Browse::Mine)),
-                2 => ("Музыка на компьютере", Some(Browse::Files)),
-                _ => ("Настройки", None),
+            let job = match section {
+                1 => Some(Browse::Mine),
+                2 => Some(Browse::Files),
+                _ => None,
             };
-            app.set_heading(heading.into());
+            app.set_loading(job.is_some());
             if let Some(job) = job {
-                app.set_status("Загружаю…".into());
                 let _ = browse.send((view, job));
             }
         });
@@ -332,7 +468,10 @@ fn main() -> Result<(), slint::PlatformError> {
                 return;
             }
             let view = views.fetch_add(1, Ordering::SeqCst) + 1;
-            status(&ui, "Ищу…");
+            if let Some(app) = ui.upgrade() {
+                app.set_status("Ищу…".into());
+                app.set_loading(true);
+            }
             let job = if query.contains("soundcloud.com/") {
                 Browse::Link(query)
             } else {
@@ -352,6 +491,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 let view = views.fetch_add(1, Ordering::SeqCst) + 1;
                 app.set_section(1);
                 app.set_status("Загружаю…".into());
+                app.set_loading(true);
                 let _ = browse.send((view, Browse::Playlist(urn, title)));
             }
         });
@@ -423,7 +563,11 @@ fn main() -> Result<(), slint::PlatformError> {
                 &app.get_profile(),
             );
             match saved {
-                Ok(()) => app.set_status("Сохранено".into()),
+                Ok(()) => {
+                    let (id, secret, _) = api.settings();
+                    app.set_has_keys(!id.is_empty() && !secret.is_empty());
+                    app.set_status("Сохранено".into());
+                }
                 Err(error) => app.set_status(error.into()),
             }
         });

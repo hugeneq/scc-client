@@ -116,6 +116,11 @@ fn track(t: &Value) -> Option<Track> {
         title: t["title"].as_str().unwrap_or("Без названия").to_string(),
         artist: t["user"]["username"].as_str().unwrap_or("").to_string(),
         ms: t["duration"].as_u64().unwrap_or(0),
+        art: t["artwork_url"]
+            .as_str()
+            .or_else(|| t["user"]["avatar_url"].as_str())
+            .unwrap_or("")
+            .to_string(),
     })
 }
 
@@ -199,7 +204,7 @@ impl Api {
             return Ok(c.token.clone());
         }
         if c.client_id.is_empty() || c.client_secret.is_empty() {
-            return Err("Впиши Client ID и Client Secret в разделе «Ключи»".to_string());
+            return Err("Впиши Client ID и Client Secret в настройках".to_string());
         }
         let res = self
             .http
@@ -247,6 +252,16 @@ impl Api {
         Ok((res.text().map_err(net)?, base))
     }
 
+    pub fn cover(&self, url: &str, big: bool) -> Result<Vec<u8>, String> {
+        let url = if big {
+            url.replace("-large.", "-t300x300.")
+        } else {
+            url.to_string()
+        };
+        let url = Url::parse(&url).map_err(bad_url)?;
+        Ok(self.get(url)?.bytes().map_err(net)?.to_vec())
+    }
+
     pub fn search(&self, q: &str) -> Result<Vec<Track>, String> {
         let query = [
             ("q", q),
@@ -261,7 +276,7 @@ impl Api {
     pub fn mine(&self) -> Result<(Vec<Track>, Vec<(String, String)>), String> {
         let profile = self.config.lock().unwrap().profile.clone();
         if profile.is_empty() {
-            return Err("Впиши ссылку на свой профиль в разделе «Ключи»".to_string());
+            return Err("Впиши ссылку на свой профиль в настройках".to_string());
         }
         let user = self.json("/resolve", &[("url", profile.as_str())])?;
         let urn = user["urn"].as_str().ok_or("По ссылке профиль не найден")?;
