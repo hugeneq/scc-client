@@ -4,6 +4,7 @@
 mod api;
 mod cover;
 mod player;
+mod recent;
 #[cfg(feature = "snapshot")]
 mod snapshot;
 mod widget;
@@ -15,6 +16,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak};
@@ -61,6 +63,8 @@ struct State {
     link: Option<LinkList>, // последняя открытая ссылка
     showing_link: bool,     // на экране именно она
     on_widget: bool,        // играет виджет, а не плеер Windows
+    recent: Vec<recent::Item>, // недавние ссылки для главной
+    recent_epoch: u64,      // номер показа карточек, чтобы не клеить чужие обложки
 }
 
 struct LinkList {
@@ -161,7 +165,7 @@ impl Deck {
             state.queue.clear();
             state.pos = 0;
         }
-        app.set_section(0);
+        app.set_section(1);
         app.set_status("".into());
         app.set_loading(true);
         app.set_now_id("".into());
@@ -199,7 +203,18 @@ impl Deck {
                 app.set_elapsed(clock(pos).into());
                 app.set_total(clock(len).into());
             }
-            Some("pause") | Some("finish") if ours => app.set_playing(false),
+            Some("pause") if ours => app.set_playing(false),
+            Some("finish") if ours => {
+                app.set_playing(false);
+                // сам виджет идёт по порядку; перемешивание и повтор решаем мы
+                let last = {
+                    let state = self.state.lock().unwrap();
+                    state.pos + 1 >= state.queue.len()
+                };
+                if app.get_shuffle() || (app.get_repeat() && last) {
+                    app.invoke_next();
+                }
+            }
             Some("error") => {
                 app.set_loading(false);
                 app.set_status(message["text"].as_str().unwrap_or("Ошибка виджета").into());
@@ -274,6 +289,76 @@ impl Deck {
         app.set_loading(false);
         app.set_playing(true);
     }
+}
+
+// какой трек следующий: по порядку, случайный или по кругу
+fn next_index(state: &State, shuffle: bool, repeat: bool) -> Option<usize> {
+    let len = state.queue.len();
+    if shuffle && len > 1 {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.subsec_nanos() as usize);
+        let pick = nanos % (len - 1);
+        return Some(if pick >= state.pos { pick + 1 } else { pick });
+    }
+    if state.pos + 1 < len {
+        Some(state.pos + 1)
+    } else if repeat && len > 0 {
+        Some(0)
+    } else {
+        None
+    }
+}
+
+// карточки «Недавно слушали» на главной; обложки подтягиваются фоном
+fn show_recent(app: &App, api: &api::Api, state: &Arc<Mutex<State>>) {
+    let (items, epoch) = {
+        let mut state = state.lock().unwrap();
+        state.recent_epoch += 1;
+        (state.recent.clone(), state.recent_epoch)
+    };
+    let cards: Vec<Card> = items
+        .iter()
+        .map(|item| Card {
+            title: item.title.as_str().into(),
+            sub: item.author.as_str().into(),
+            cover: Image::default(),
+            has_cover: false,
+        })
+        .collect();
+    app.set_recent(ModelRc::new(VecModel::from(cards)));
+    let wanted: Vec<(usize, String)> = items
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| !item.art.is_empty())
+        .map(|(index, item)| (index, item.art.clone()))
+        .collect();
+    if wanted.is_empty() {
+        return;
+    }
+    let (api, ui, state) = (api.clone(), app.as_weak(), state.clone());
+    thread::spawn(move || {
+        for (index, url) in wanted {
+            if state.lock().unwrap().recent_epoch != epoch {
+                return;
+            }
+            let Some(pixels) = api.cover(&url, false).ok().and_then(|b| cover::decode(&b, 232)) else {
+                continue;
+            };
+            let state = state.clone();
+            let _ = ui.upgrade_in_event_loop(move |app| {
+                if state.lock().unwrap().recent_epoch != epoch {
+                    return;
+                }
+                let cards = app.get_recent();
+                if let Some(mut card) = cards.row_data(index) {
+                    card.cover = Image::from_rgba8(pixels);
+                    card.has_cover = true;
+                    cards.set_row_data(index, card);
+                }
+            });
+        }
+    });
 }
 
 // что виджет знает о треке; пустое берём из того, что узнали раньше
@@ -459,7 +544,7 @@ fn set_rows(app: &App, state: &Arc<Mutex<State>>, tracks: Vec<Track>) {
     app.set_source_link("".into());
     app.set_hero_cover(Image::default());
     app.set_has_hero_cover(false);
-    app.set_tint(slint::Color::from_rgb_u8(0x2a, 0x27, 0x1c));
+    app.set_tint(slint::Color::from_rgb_u8(0x2a, 0x1f, 0x4d));
     app.set_meta(meta.into());
     app.set_rows(ModelRc::new(VecModel::from(rows)));
 
@@ -578,13 +663,13 @@ fn browse_worker(
         // ссылка: узнаём название без ключей и отдаём виджету
         if let Browse::Link(link) = &job {
             let url = api.clean_link(link);
-            let (title, author) = match api.oembed(&url) {
-                Some(found) => (found.title, found.author),
-                None => ("По ссылке".to_string(), String::new()),
+            let (title, author, art) = match api.oembed(&url) {
+                Some(found) => (found.title, found.author, found.art),
+                None => ("По ссылке".to_string(), String::new(), String::new()),
             };
             if views.load(Ordering::SeqCst) == view {
                 let _ = ui.upgrade_in_event_loop(move |app| {
-                    app.invoke_link_ready(url.into(), title.into(), author.into());
+                    app.invoke_link_ready(url.into(), title.into(), author.into(), art.into());
                 });
             }
             continue;
@@ -739,6 +824,9 @@ fn main() -> Result<(), slint::PlatformError> {
         thread::spawn(move || load_worker(load_jobs, api, ui, generation, player));
     }
 
+    state.lock().unwrap().recent = recent::load();
+    show_recent(&app, &api, &state);
+
     let deck = Deck {
         state: state.clone(),
         generation,
@@ -758,12 +846,12 @@ fn main() -> Result<(), slint::PlatformError> {
             app.set_status("".into());
             set_rows(&app, &state, Vec::new());
             // открытая ссылка остаётся в разделе «Поиск»
-            if section == 0 {
+            if section == 1 {
                 render_link(&app, &state);
             }
             let job = match section {
-                1 => Some(Browse::Mine),
-                2 => Some(Browse::Files),
+                2 => Some(Browse::Mine),
+                3 => Some(Browse::Files),
                 _ => None,
             };
             app.set_loading(job.is_some());
@@ -781,6 +869,7 @@ fn main() -> Result<(), slint::PlatformError> {
             }
             let view = views.fetch_add(1, Ordering::SeqCst) + 1;
             if let Some(app) = ui.upgrade() {
+                app.set_section(1);
                 app.set_status("Ищу…".into());
                 app.set_loading(true);
             }
@@ -801,7 +890,7 @@ fn main() -> Result<(), slint::PlatformError> {
             let picked = state.lock().unwrap().playlists.get(index as usize).cloned();
             if let Some((urn, title)) = picked {
                 let view = views.fetch_add(1, Ordering::SeqCst) + 1;
-                app.set_section(1);
+                app.set_section(2);
                 app.set_status("Загружаю…".into());
                 app.set_loading(true);
                 let _ = browse.send((view, Browse::Playlist(urn, title)));
@@ -838,8 +927,10 @@ fn main() -> Result<(), slint::PlatformError> {
         let (ui, deck) = (app.as_weak(), deck.clone());
         app.on_next(move || {
             if let Some(app) = ui.upgrade() {
-                let index = deck.state.lock().unwrap().pos + 1;
-                deck.start(&app, index);
+                let index = next_index(&deck.state.lock().unwrap(), app.get_shuffle(), app.get_repeat());
+                if let Some(index) = index {
+                    deck.start(&app, index);
+                }
             }
         });
     }
@@ -897,10 +988,35 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
     {
-        let (ui, deck) = (app.as_weak(), deck.clone());
-        app.on_link_ready(move |url, title, author| {
-            if let Some(app) = ui.upgrade() {
-                deck.open_link(&app, url.into(), title.into(), author.into());
+        let (ui, deck, api) = (app.as_weak(), deck.clone(), api.clone());
+        app.on_link_ready(move |url, title, author, art| {
+            let Some(app) = ui.upgrade() else {
+                return;
+            };
+            let item = recent::Item {
+                url: url.to_string(),
+                title: title.to_string(),
+                author: author.to_string(),
+                art: art.to_string(),
+            };
+            deck.open_link(&app, url.into(), title.into(), author.into());
+            // без названия (нет сети до SoundCloud) в недавние не кладём
+            if !item.author.is_empty() {
+                {
+                    let mut state = deck.state.lock().unwrap();
+                    recent::add(&mut state.recent, item);
+                    recent::save(&state.recent);
+                }
+                show_recent(&app, &api, &deck.state);
+            }
+        });
+    }
+    {
+        let (ui, state) = (app.as_weak(), state.clone());
+        app.on_open_recent(move |index| {
+            let url = state.lock().unwrap().recent.get(index as usize).map(|i| i.url.clone());
+            if let (Some(app), Some(url)) = (ui.upgrade(), url) {
+                app.invoke_search(url.into());
             }
         });
     }

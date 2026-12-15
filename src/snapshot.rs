@@ -4,9 +4,9 @@ use std::time::Duration;
 
 use slint::{ComponentHandle, Image, ModelRc, SharedString, TimerMode, VecModel};
 
-use crate::{cover, App, Row};
+use crate::{cover, App, Card, Row};
 
-const SCENES: [&str; 4] = ["playlist", "welcome", "settings", "files-small"];
+const SCENES: [&str; 5] = ["home", "playlist", "welcome", "settings", "files-small"];
 
 fn art(size: u32, base: [u8; 3], shape: [u8; 3], seed: u32) -> cover::Pixels {
     let mut pixels = cover::Pixels::new(size, size);
@@ -33,7 +33,7 @@ fn scene(app: &App, number: usize) {
         ("Без сигнала", "Лев и компания", "2:57", [70, 80, 40], [220, 220, 130]),
         ("Длинное название трека, которое не помещается в строку целиком и обрезается", "Артист", "5:21", [90, 50, 30], [230, 130, 60]),
     ];
-    app.set_has_keys(number != 1);
+    app.set_has_keys(number != 2);
     app.set_playlists(ModelRc::new(VecModel::from(vec![
         SharedString::from("Ночной вайб"),
         SharedString::from("Для кодинга"),
@@ -41,6 +41,38 @@ fn scene(app: &App, number: usize) {
     ])));
     match number {
         0 => {
+            let cards = [
+                ("Ночной вайб", "Полярный свет"),
+                ("Тёплый асфальт", "Марта Левина"),
+                ("Окна напротив", "Тихий двор"),
+                ("Последний трамвай", "Северный порт"),
+                ("Без сигнала", "Лев и компания"),
+            ];
+            let cards: Vec<Card> = cards
+                .iter()
+                .enumerate()
+                .map(|(i, &(title, sub))| Card {
+                    title: title.into(),
+                    sub: sub.into(),
+                    cover: Image::from_rgba8(art(232, demo[i].3, demo[i].4, i as u32)),
+                    has_cover: true,
+                })
+                .collect();
+            app.set_recent(ModelRc::new(VecModel::from(cards)));
+            app.set_rows(ModelRc::new(VecModel::from(Vec::<Row>::new())));
+            app.set_section(0);
+            app.set_now_id("1".into());
+            app.set_now_link("https://soundcloud.com/demo".into());
+            app.set_now_title(demo[1].0.into());
+            app.set_now_artist(demo[1].1.into());
+            app.set_now_cover(Image::from_rgba8(art(128, demo[1].3, demo[1].4, 1)));
+            app.set_has_now_cover(true);
+            app.set_playing(true);
+            app.set_progress(0.37);
+            app.set_elapsed("1:02".into());
+            app.set_total("2:48".into());
+        }
+        1 => {
             let rows: Vec<Row> = demo
                 .iter()
                 .enumerate()
@@ -67,24 +99,24 @@ fn scene(app: &App, number: usize) {
             app.set_now_link("https://soundcloud.com/demo".into());
             app.set_now_title(demo[1].0.into());
             app.set_now_artist(demo[1].1.into());
-            app.set_now_cover(Image::from_rgba8(art(112, demo[1].3, demo[1].4, 1)));
+            app.set_now_cover(Image::from_rgba8(art(128, demo[1].3, demo[1].4, 1)));
             app.set_has_now_cover(true);
             app.set_playing(true);
             app.set_progress(0.37);
             app.set_elapsed("1:02".into());
             app.set_total("2:48".into());
         }
-        1 => {
-            app.set_rows(ModelRc::new(VecModel::from(Vec::<Row>::new())));
-            app.set_section(0);
-        }
         2 => {
-            app.set_section(3);
+            app.set_rows(ModelRc::new(VecModel::from(Vec::<Row>::new())));
+            app.set_section(1);
+        }
+        3 => {
+            app.set_section(4);
             app.set_status("Сохранено".into());
         }
         // самое маленькое окно и файлы без обложек
         _ => {
-            app.window().set_size(slint::LogicalSize::new(940.0, 600.0));
+            app.window().set_size(slint::LogicalSize::new(940.0, 700.0));
             let rows: Vec<Row> = demo
                 .iter()
                 .enumerate()
@@ -98,9 +130,9 @@ fn scene(app: &App, number: usize) {
                 })
                 .collect();
             app.set_rows(ModelRc::new(VecModel::from(rows)));
-            app.set_section(2);
+            app.set_section(3);
             app.set_status("".into());
-            app.set_tint(slint::Color::from_rgb_u8(0x2a, 0x27, 0x1c));
+            app.set_tint(slint::Color::from_rgb_u8(0x2a, 0x1f, 0x4d));
             app.set_has_hero_cover(false);
             app.set_kicker("На этом компьютере".into());
             app.set_heading("Моя музыка".into());

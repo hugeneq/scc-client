@@ -1,18 +1,21 @@
 import { ListView, Palette } from "std-widgets.slint";
 
 export struct Row { id: string, title: string, sub: string, time: string, cover: image, has-cover: bool }
+export struct Card { title: string, sub: string, cover: image, has-cover: bool }
 
 global Theme {
-    out property <color> bg: #0b0b0c;
-    out property <color> panel: #131315;
-    out property <color> raised: #1f1f23;
-    out property <color> hover: #29292e;
-    out property <color> text: #f4f4f5;
-    out property <color> muted: #9a9aa2;
-    out property <color> faint: #62626a;
-    out property <color> accent: #ffd530;
-    out property <color> accent-hover: #ffe16b;
-    out property <color> on-accent: #15140f;
+    out property <color> bg: #0c0913;
+    out property <color> panel: #130e21;
+    out property <color> raised: #1d1633;
+    out property <color> hover: #271d45;
+    out property <color> line: #ffffff10;
+    out property <color> text: #f4f1fb;
+    out property <color> muted: #a29bbd;
+    out property <color> faint: #6b6389;
+    out property <color> accent: #6c47ff;
+    out property <color> accent-hover: #7d5cff;
+    out property <color> accent-text: #ab90ff;
+    out property <color> on-accent: #ffffff;
 }
 
 global Icons {
@@ -21,7 +24,11 @@ global Icons {
     out property <image> next: @image-url("icons/next.svg");
     out property <image> prev: @image-url("icons/prev.svg");
     out property <image> search: @image-url("icons/search.svg");
-    out property <image> heart: @image-url("icons/heart.svg");
+    out property <image> home: @image-url("icons/home.svg");
+    out property <image> library: @image-url("icons/library.svg");
+    out property <image> user: @image-url("icons/user.svg");
+    out property <image> shuffle: @image-url("icons/shuffle.svg");
+    out property <image> repeat: @image-url("icons/repeat.svg");
     out property <image> folder: @image-url("icons/folder.svg");
     out property <image> sliders: @image-url("icons/sliders.svg");
     out property <image> volume: @image-url("icons/volume.svg");
@@ -55,6 +62,36 @@ component Cover inherits Rectangle {
         width: 100%;
         height: 100%;
         image-fit: cover;
+    }
+}
+
+// знак приложения: четыре столбика, как эквалайзер
+component Mark inherits Rectangle {
+    width: 30px;
+    height: 30px;
+    Rectangle { x: 2px; y: 13px; width: 5px; height: 14px; border-radius: 2.5px; background: Theme.accent-text; }
+    Rectangle { x: 9.5px; y: 4px; width: 5px; height: 23px; border-radius: 2.5px; background: Theme.accent; }
+    Rectangle { x: 17px; y: 9px; width: 5px; height: 18px; border-radius: 2.5px; background: Theme.accent-text; }
+    Rectangle { x: 24.5px; y: 16px; width: 5px; height: 11px; border-radius: 2.5px; background: Theme.accent; }
+}
+
+// пластинка для главной: рисуется кругами, картинок не тянет
+component Vinyl inherits Rectangle {
+    width: 380px;
+    height: 380px;
+    border-radius: 190px;
+    background: #1b1233;
+    border-width: 1px;
+    border-color: #ffffff18;
+    Rectangle { x: 34px; y: 34px; width: 312px; height: 312px; border-radius: 156px; border-width: 1px; border-color: #ffffff0f; }
+    Rectangle { x: 66px; y: 66px; width: 248px; height: 248px; border-radius: 124px; border-width: 1px; border-color: #ffffff0c; }
+    Rectangle { x: 98px; y: 98px; width: 184px; height: 184px; border-radius: 92px; border-width: 1px; border-color: #ffffff0f; }
+    Rectangle {
+        width: 112px;
+        height: 112px;
+        border-radius: 56px;
+        background: Theme.accent;
+        Rectangle { width: 14px; height: 14px; border-radius: 7px; background: #1b1233; }
     }
 }
 
@@ -108,6 +145,8 @@ component Field inherits Rectangle {
     height: 46px;
     border-radius: 23px;
     background: input.has-focus ? Theme.hover : Theme.raised;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.accent : Theme.line;
     TouchArea {
         mouse-cursor: MouseCursor.text;
         clicked => { input.focus(); }
@@ -154,29 +193,40 @@ component Field inherits Rectangle {
     }
 }
 
+// пункт меню: активный — фиолетовая «пилюля» с мягким ореолом
 component NavRow inherits Rectangle {
     in property <image> icon;
     in property <string> label;
     in property <bool> active;
     callback clicked;
-    height: 44px;
-    border-radius: 12px;
-    background: root.active ? Theme.raised : touch.has-hover ? #17171a : transparent;
+    height: 46px;
+    if root.active: Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-radius: self.height / 2;
+        background: #6c47ff2e;
+    }
+    Rectangle {
+        border-radius: self.height / 2;
+        background: root.active ? Theme.accent : touch.has-hover ? #ffffff0d : transparent;
+    }
     HorizontalLayout {
-        padding-left: 14px;
+        padding-left: 18px;
         padding-right: 14px;
         spacing: 14px;
         VerticalLayout {
             alignment: center;
             Icon {
                 source: root.icon;
-                colorize: root.active ? Theme.accent : Theme.muted;
+                colorize: root.active ? Theme.on-accent : Theme.muted;
             }
         }
         Text {
             horizontal-stretch: 1;
             text: root.label;
-            color: root.active ? Theme.text : Theme.muted;
+            color: root.active ? Theme.on-accent : Theme.muted;
             font-size: 15px;
             font-weight: 600;
             vertical-alignment: center;
@@ -191,19 +241,25 @@ component NavRow inherits Rectangle {
 component RoundButton inherits Rectangle {
     in property <image> icon;
     in property <bool> primary;
+    in property <bool> ring;
+    in property <bool> active;
     in property <length> glyph: 20px;
     callback clicked;
     width: 40px;
     height: self.width;
     border-radius: self.width / 2;
+    border-width: root.ring ? 1px : 0px;
+    border-color: Theme.line;
     background: root.primary
         ? (touch.has-hover ? Theme.accent-hover : Theme.accent)
-        : (touch.has-hover ? #ffffff14 : transparent);
+        : root.ring
+            ? (touch.has-hover ? Theme.hover : Theme.raised)
+            : (touch.has-hover ? #ffffff14 : transparent);
     Icon {
         source: root.icon;
         width: root.glyph;
         height: root.glyph;
-        colorize: root.primary ? Theme.on-accent : Theme.text;
+        colorize: root.primary ? Theme.on-accent : root.active ? Theme.accent-text : Theme.text;
     }
     touch := TouchArea {
         mouse-cursor: pointer;
@@ -216,15 +272,15 @@ component PillButton inherits Rectangle {
     in property <bool> primary: true;
     in property <bool> with-play;
     callback clicked;
-    height: 44px;
+    height: 46px;
     width: content.preferred-width;
-    border-radius: 22px;
+    border-radius: 23px;
     background: root.primary
         ? (touch.has-hover ? Theme.accent-hover : Theme.accent)
         : (touch.has-hover ? Theme.hover : Theme.raised);
     content := HorizontalLayout {
-        padding-left: 22px;
-        padding-right: 24px;
+        padding-left: 24px;
+        padding-right: 26px;
         spacing: 10px;
         alignment: center;
         if root.with-play: VerticalLayout {
@@ -233,12 +289,12 @@ component PillButton inherits Rectangle {
                 source: Icons.play;
                 width: 16px;
                 height: 16px;
-                colorize: root.primary ? Theme.on-accent : Theme.text;
+                colorize: Theme.on-accent;
             }
         }
         Text {
             text: root.label;
-            color: root.primary ? Theme.on-accent : Theme.text;
+            color: Theme.on-accent;
             font-size: 15px;
             font-weight: 700;
             vertical-alignment: center;
@@ -254,9 +310,9 @@ component Equalizer inherits Rectangle {
     in property <bool> playing;
     width: 14px;
     height: 14px;
-    Rectangle { x: 0px; y: parent.height - self.height; width: 3px; height: root.playing ? 8px : 3px; border-radius: 1.5px; background: Theme.accent; }
-    Rectangle { x: 5.5px; y: parent.height - self.height; width: 3px; height: root.playing ? 14px : 3px; border-radius: 1.5px; background: Theme.accent; }
-    Rectangle { x: 11px; y: parent.height - self.height; width: 3px; height: root.playing ? 10px : 3px; border-radius: 1.5px; background: Theme.accent; }
+    Rectangle { x: 0px; y: parent.height - self.height; width: 3px; height: root.playing ? 8px : 3px; border-radius: 1.5px; background: Theme.accent-text; }
+    Rectangle { x: 5.5px; y: parent.height - self.height; width: 3px; height: root.playing ? 14px : 3px; border-radius: 1.5px; background: Theme.accent-text; }
+    Rectangle { x: 11px; y: parent.height - self.height; width: 3px; height: root.playing ? 10px : 3px; border-radius: 1.5px; background: Theme.accent-text; }
 }
 
 component TrackRow inherits Rectangle {
@@ -271,8 +327,8 @@ component TrackRow inherits Rectangle {
         y: 1px;
         width: parent.width - 12px;
         height: parent.height - 2px;
-        border-radius: 12px;
-        background: root.current ? #ffffff14 : touch.has-hover ? #ffffff0c : transparent;
+        border-radius: 14px;
+        background: root.current ? #6c47ff26 : touch.has-hover ? #ffffff0c : transparent;
     }
     touch := TouchArea {
         mouse-cursor: pointer;
@@ -280,7 +336,7 @@ component TrackRow inherits Rectangle {
     }
     HorizontalLayout {
         padding: 9px;
-        padding-left: 8px;
+        padding-left: 10px;
         padding-right: 30px;
         spacing: 14px;
         Rectangle {
@@ -307,7 +363,7 @@ component TrackRow inherits Rectangle {
             spacing: 2px;
             Text {
                 text: root.track.title;
-                color: root.current ? Theme.accent : Theme.text;
+                color: root.current ? Theme.accent-text : Theme.text;
                 font-size: 15px;
                 font-weight: 600;
                 overflow: elide;
@@ -328,24 +384,84 @@ component TrackRow inherits Rectangle {
     }
 }
 
+// карточка «Недавно слушали»: при наведении поверх обложки появляется кнопка play
+component RecentCard inherits Rectangle {
+    in property <Card> card;
+    callback clicked;
+    width: 148px;
+    height: 196px;
+    Cover {
+        x: 0px;
+        y: 0px;
+        width: 148px;
+        height: 148px;
+        source: root.card.cover;
+        filled: root.card.has-cover;
+    }
+    if touch.has-hover: Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 148px;
+        height: 148px;
+        border-radius: 24px;
+        background: #0c09138c;
+        Rectangle {
+            width: 50px;
+            height: 50px;
+            border-radius: 25px;
+            background: Theme.accent;
+            Icon {
+                source: Icons.play;
+                width: 20px;
+                height: 20px;
+                colorize: Theme.on-accent;
+            }
+        }
+    }
+    Text {
+        x: 2px;
+        y: 158px;
+        width: parent.width - 4px;
+        text: root.card.title;
+        color: Theme.text;
+        font-size: 15px;
+        font-weight: 600;
+        overflow: elide;
+    }
+    Text {
+        x: 2px;
+        y: 178px;
+        width: parent.width - 4px;
+        text: root.card.sub;
+        color: Theme.muted;
+        font-size: 13px;
+        overflow: elide;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
 export component App inherits Window {
     title: "SC Client";
-    preferred-width: 1120px;
-    preferred-height: 700px;
+    preferred-width: 1180px;
+    preferred-height: 780px;
     min-width: 940px;
-    min-height: 600px;
+    min-height: 700px;
     background: Theme.bg;
     default-font-family: "Segoe UI";
     default-font-size: 14px;
 
     in property <[Row]> rows;
+    in property <[Card]> recent;
     in property <[string]> playlists;
     in property <string> kicker: "Поиск";
     in property <string> heading;
     in property <string> meta;
     in property <image> hero-cover;
     in property <bool> has-hero-cover;
-    in property <color> tint: #131315;
+    in property <color> tint: #130e21;
     in-out property <string> status;
     in property <bool> loading;
     in property <bool> has-keys;
@@ -361,6 +477,9 @@ export component App inherits Window {
     in property <bool> playing;
     in property <float> progress;
     in-out property <float> volume: 0.7;
+    in-out property <bool> shuffle;
+    in-out property <bool> repeat;
+    // 0 главная, 1 поиск, 2 моя музыка, 3 файлы, 4 настройки
     in-out property <int> section: 0;
     in-out property <string> client-id;
     in-out property <string> client-secret;
@@ -370,25 +489,26 @@ export component App inherits Window {
     callback search(string);
     callback play-row(int);
     callback open-playlist(int);
+    callback open-recent(int);
     callback toggle();
     callback next();
     callback prev();
     callback seek(float);
     callback volume-picked(float);
     callback save-settings();
-    callback link-ready(string, string, string);
+    callback link-ready(string, string, string, string);
     callback widget-message(string);
     callback open-now();
     callback open-source();
 
-    property <bool> has-list: root.section != 3 && root.rows.length > 0;
+    property <bool> has-list: root.section >= 1 && root.section <= 3 && root.rows.length > 0;
     property <string> empty-title: root.loading ? "Секунду…"
-        : root.section == 0 ? "Что включим?"
-        : root.section == 1 ? "Коллекция пуста"
+        : root.section == 1 ? "Что включим?"
+        : root.section == 2 ? "Коллекция пуста"
         : "Тут пока тихо";
     property <string> empty-hint: root.loading ? ""
-        : root.section == 0 ? "Вставь ссылку на трек или плейлист и нажми Enter"
-        : root.section == 1 ? "Добавь ссылку на свой профиль в настройках"
+        : root.section == 1 ? "Вставь ссылку на трек или плейлист и нажми Enter"
+        : root.section == 2 ? "Добавь ссылку на свой профиль в настройках"
         : "Положи файлы в папку «Музыка» и открой раздел ещё раз";
 
     function go(index: int) {
@@ -404,30 +524,25 @@ export component App inherits Window {
 
             // ---------- боковая панель ----------
             Rectangle {
-                width: 232px;
+                width: 248px;
+                background: @linear-gradient(180deg, #150d28 0%, #0c0913 100%);
+                Rectangle {
+                    x: parent.width - 1px;
+                    width: 1px;
+                    background: Theme.line;
+                }
                 VerticalLayout {
-                    padding: 14px;
-                    padding-top: 18px;
-                    spacing: 4px;
+                    padding: 16px;
+                    padding-top: 22px;
+                    spacing: 6px;
                     HorizontalLayout {
                         height: 46px;
-                        padding-left: 12px;
+                        padding-left: 14px;
                         spacing: 12px;
                         alignment: start;
                         VerticalLayout {
                             alignment: center;
-                            Rectangle {
-                                width: 24px;
-                                height: 24px;
-                                border-radius: 12px;
-                                background: Theme.accent;
-                                Rectangle {
-                                    width: 8px;
-                                    height: 8px;
-                                    border-radius: 4px;
-                                    background: Theme.bg;
-                                }
-                            }
+                            Mark { }
                         }
                         Text {
                             text: "SC Client";
@@ -437,25 +552,26 @@ export component App inherits Window {
                             vertical-alignment: center;
                         }
                     }
-                    Rectangle { height: 8px; }
-                    NavRow { icon: Icons.search; label: "Поиск"; active: root.section == 0; clicked => { root.go(0); } }
-                    NavRow { icon: Icons.heart; label: "Коллекция"; active: root.section == 1; clicked => { root.go(1); } }
-                    NavRow { icon: Icons.folder; label: "Файлы"; active: root.section == 2; clicked => { root.go(2); } }
-                    NavRow { icon: Icons.sliders; label: "Настройки"; active: root.section == 3; clicked => { root.go(3); } }
-                    Rectangle { height: 18px; }
-                    HorizontalLayout {
-                        padding-left: 14px;
+                    Rectangle { height: 14px; }
+                    NavRow { icon: Icons.home; label: "Главная"; active: root.section == 0; clicked => { root.go(0); } }
+                    NavRow { icon: Icons.search; label: "Поиск"; active: root.section == 1; clicked => { root.go(1); } }
+                    NavRow { icon: Icons.library; label: "Моя музыка"; active: root.section == 2; clicked => { root.go(2); } }
+                    NavRow { icon: Icons.folder; label: "Файлы"; active: root.section == 3; clicked => { root.go(3); } }
+                    NavRow { icon: Icons.sliders; label: "Настройки"; active: root.section == 4; clicked => { root.go(4); } }
+                    Rectangle { height: 16px; }
+                    if root.playlists.length > 0: HorizontalLayout {
+                        padding-left: 18px;
                         Text { text: "Плейлисты"; color: Theme.faint; font-size: 13px; font-weight: 700; }
                     }
                     ListView {
                         vertical-stretch: 1;
                         for name[i] in root.playlists: Rectangle {
-                            height: 36px;
-                            border-radius: 10px;
-                            background: playlist-touch.has-hover ? Theme.raised : transparent;
+                            height: 38px;
+                            border-radius: 19px;
+                            background: playlist-touch.has-hover ? #ffffff0d : transparent;
                             Text {
-                                x: 14px;
-                                width: parent.width - 24px;
+                                x: 18px;
+                                width: parent.width - 28px;
                                 height: parent.height;
                                 text: name;
                                 color: playlist-touch.has-hover ? Theme.text : Theme.muted;
@@ -475,33 +591,128 @@ export component App inherits Window {
             main := Rectangle {
                 horizontal-stretch: 1;
                 background: Theme.panel;
+                clip: true;
 
-                // мягкий отсвет цвета обложки
+                // главная: фиолетовый отсвет сверху и пластинка справа
+                if root.section == 0: Rectangle {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width;
+                    height: 360px;
+                    background: @linear-gradient(180deg, #2b1a63 0%, #130e21 100%);
+                }
+                if root.section == 0: Rectangle {
+                    x: parent.width - 440px;
+                    y: -150px;
+                    width: 600px;
+                    height: 600px;
+                    border-radius: 300px;
+                    background: #6c47ff10;
+                }
+                if root.section == 0: Rectangle {
+                    x: parent.width - 390px;
+                    y: -100px;
+                    width: 500px;
+                    height: 500px;
+                    border-radius: 250px;
+                    background: #6c47ff14;
+                }
+                if root.section == 0: Vinyl {
+                    x: parent.width - 330px;
+                    y: -60px;
+                }
+
+                // мягкий отсвет цвета обложки у списков
                 if root.has-list: Rectangle {
                     x: 0px;
                     y: 0px;
                     width: parent.width;
-                    height: 320px;
-                    background: @linear-gradient(180deg, root.tint 0%, #131315 100%);
+                    height: 340px;
+                    background: @linear-gradient(180deg, root.tint 0%, #130e21 100%);
                 }
 
                 VerticalLayout {
                     padding-left: 24px;
                     padding-right: 16px;
-                    padding-top: 18px;
+                    padding-top: root.section == 4 ? 28px : 82px;
                     spacing: 20px;
 
-                    if root.section != 3: HorizontalLayout {
-                        alignment: start;
-                        Field {
-                            width: 560px;
-                            search: true;
-                            placeholder: "Вставь ссылку SoundCloud или напиши название";
-                            accepted(value) => { root.search(value); }
+                    // ----- главная -----
+                    if root.section == 0: VerticalLayout {
+                        vertical-stretch: 1;
+                        padding-left: 16px;
+                        spacing: 6px;
+                        Text { text: "Слушай"; color: Theme.text; font-size: 40px; font-weight: 800; }
+                        Text { text: "любимую музыку"; color: Theme.accent-text; font-size: 40px; font-weight: 800; }
+                        HorizontalLayout {
+                            alignment: start;
+                            Text {
+                                width: 440px;
+                                text: "Вставь ссылку на трек или плейлист SoundCloud, и музыка заиграет сразу.";
+                                color: Theme.muted;
+                                font-size: 15px;
+                                wrap: word-wrap;
+                            }
+                        }
+                        Rectangle { height: 12px; }
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: 12px;
+                            PillButton {
+                                label: "Слушать сейчас";
+                                with-play: true;
+                                clicked => {
+                                    if (root.recent.length > 0) { root.open-recent(0); } else { root.go(1); }
+                                }
+                            }
+                            RoundButton {
+                                width: 46px;
+                                ring: true;
+                                icon: Icons.shuffle;
+                                glyph: 20px;
+                                active: root.shuffle;
+                                clicked => { root.shuffle = !root.shuffle; }
+                            }
+                        }
+                        Rectangle { height: 14px; }
+                        Text { text: "Недавно слушали"; color: Theme.text; font-size: 22px; font-weight: 700; }
+                        Rectangle { height: 4px; }
+                        if root.recent.length > 0: Rectangle {
+                            height: 196px;
+                            clip: true;
+                            for entry[i] in root.recent: RecentCard {
+                                x: i * 168px;
+                                y: 0px;
+                                card: entry;
+                                clicked => { root.open-recent(i); }
+                            }
+                        }
+                        if root.recent.length == 0: HorizontalLayout {
+                            alignment: start;
+                            Rectangle {
+                                width: 520px;
+                                height: 150px;
+                                border-radius: 22px;
+                                background: Theme.raised;
+                                border-width: 1px;
+                                border-color: Theme.line;
+                                VerticalLayout {
+                                    padding: 24px;
+                                    spacing: 6px;
+                                    alignment: center;
+                                    Text { text: "Здесь появится то, что ты слушал"; color: Theme.text; font-size: 17px; font-weight: 700; }
+                                    Text { text: "Вставь ссылку в поиск сверху или включи музыку с компьютера."; color: Theme.muted; wrap: word-wrap; }
+                                    Rectangle { height: 8px; }
+                                    HorizontalLayout {
+                                        alignment: start;
+                                        PillButton { label: "Музыка с компьютера"; primary: false; clicked => { root.go(3); } }
+                                    }
+                                }
+                            }
                         }
                     }
 
-                    // шапка списка
+                    // ----- шапка списка -----
                     if root.has-list: HorizontalLayout {
                         height: 148px;
                         padding-left: 8px;
@@ -543,28 +754,28 @@ export component App inherits Window {
                     }
 
                     // пустые состояния
-                    if root.section != 3 && !root.has-list: VerticalLayout {
+                    if root.section >= 1 && root.section <= 3 && !root.has-list: VerticalLayout {
                         vertical-stretch: 1;
                         alignment: center;
                         spacing: 8px;
                         padding-bottom: 60px;
                         Text { text: root.empty-title; color: Theme.text; font-size: 38px; font-weight: 800; horizontal-alignment: center; }
                         Text { text: root.empty-hint; color: Theme.muted; font-size: 15px; horizontal-alignment: center; }
-                        if !root.has-keys && root.section < 2 && !root.loading: VerticalLayout {
+                        if !root.has-keys && root.section < 3 && !root.loading: VerticalLayout {
                             padding-top: 18px;
                             spacing: 14px;
-                            Text { text: "Ссылки играют без ключей. Поиск и коллекция работают только с ними"; color: Theme.faint; font-size: 13px; horizontal-alignment: center; }
+                            Text { text: "Ссылки играют без ключей. Поиск по названию и коллекция работают только с ними"; color: Theme.faint; font-size: 13px; horizontal-alignment: center; }
                             HorizontalLayout {
                                 alignment: center;
                                 spacing: 10px;
-                                PillButton { label: "Музыка с компьютера"; clicked => { root.go(2); } }
-                                PillButton { label: "Добавить ключи"; primary: false; clicked => { root.go(3); } }
+                                PillButton { label: "Музыка с компьютера"; clicked => { root.go(3); } }
+                                PillButton { label: "Добавить ключи"; primary: false; clicked => { root.go(4); } }
                             }
                         }
                     }
 
                     // настройки
-                    if root.section == 3: VerticalLayout {
+                    if root.section == 4: VerticalLayout {
                         vertical-stretch: 1;
                         alignment: start;
                         spacing: 8px;
@@ -595,6 +806,26 @@ export component App inherits Window {
                     }
                 }
 
+                // верхняя полоса: поиск и вход в настройки
+                if root.section != 4: Field {
+                    x: parent.width - 442px;
+                    y: 20px;
+                    width: 360px;
+                    search: true;
+                    placeholder: "Ссылка SoundCloud или название";
+                    accepted(value) => { root.search(value); }
+                }
+                RoundButton {
+                    x: parent.width - 70px;
+                    y: 20px;
+                    width: 46px;
+                    ring: true;
+                    icon: Icons.user;
+                    glyph: 21px;
+                    active: root.section == 4;
+                    clicked => { root.go(4); }
+                }
+
                 // всплывающее сообщение, клик закрывает
                 if root.status != "": Rectangle {
                     x: (parent.width - self.width) / 2;
@@ -602,7 +833,7 @@ export component App inherits Window {
                     width: min(parent.width - 48px, message.preferred-width + 56px);
                     height: message.preferred-height + 22px;
                     border-radius: 14px;
-                    background: #2c2c32;
+                    background: #2d2350;
                     message := Text {
                         x: 16px;
                         width: parent.width - 32px;
@@ -618,103 +849,123 @@ export component App inherits Window {
 
         // ---------- плеер ----------
         Rectangle {
-            height: 100px;
+            height: 104px;
+            background: #0f0a1b;
             Rectangle {
-                x: 10px;
-                y: 8px;
-                width: parent.width - 20px;
-                height: parent.height - 16px;
-                border-radius: 20px;
-                background: #1a1a1e;
+                y: 0px;
+                width: parent.width;
+                height: 1px;
+                background: Theme.line;
+            }
 
-                Bar {
-                    x: 20px;
-                    y: -8px;
-                    width: parent.width - 40px;
-                    value: root.progress;
-                    picked(v) => { root.seek(v); }
+            HorizontalLayout {
+                x: 20px;
+                y: 20px;
+                width: min(320px, parent.width / 2 - 172px);
+                height: 64px;
+                spacing: 14px;
+                Cover {
+                    width: 64px;
+                    height: 64px;
+                    source: root.now-cover;
+                    filled: root.has-now-cover;
                 }
-
-                HorizontalLayout {
-                    x: 14px;
-                    y: 14px;
-                    width: min(300px, parent.width / 2 - 100px);
-                    height: 56px;
-                    spacing: 12px;
-                    Cover {
-                        width: 56px;
-                        height: 56px;
-                        source: root.now-cover;
-                        filled: root.has-now-cover;
-                    }
-                    VerticalLayout {
-                        horizontal-stretch: 1;
-                        alignment: center;
-                        spacing: 2px;
-                        Text {
-                            text: root.now-title == "" ? "Ничего не играет" : root.now-title;
-                            color: root.now-title == "" ? Theme.muted : Theme.text;
-                            font-size: 15px;
-                            font-weight: 600;
-                            overflow: elide;
-                        }
-                        Text {
-                            text: root.now-link == "" ? root.now-artist : root.now-artist + " · SoundCloud";
-                            color: Theme.muted;
-                            font-size: 13px;
-                            overflow: elide;
-                        }
-                    }
-                    if root.now-link != "": VerticalLayout {
-                        alignment: center;
-                        RoundButton { icon: Icons.open; glyph: 17px; clicked => { root.open-now(); } }
-                    }
-                }
-
-                HorizontalLayout {
-                    x: (parent.width - self.width) / 2;
-                    y: 18px;
-                    width: 152px;
-                    height: 48px;
-                    spacing: 12px;
-                    VerticalLayout { alignment: center; RoundButton { icon: Icons.prev; clicked => { root.prev(); } } }
-                    RoundButton {
-                        width: 48px;
-                        primary: true;
-                        icon: root.playing ? Icons.pause : Icons.play;
-                        clicked => { root.toggle(); }
-                    }
-                    VerticalLayout { alignment: center; RoundButton { icon: Icons.next; clicked => { root.next(); } } }
-                }
-
-                HorizontalLayout {
-                    x: parent.width - self.width - 18px;
-                    y: 14px;
-                    width: 236px;
-                    height: 56px;
-                    spacing: 10px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 3px;
                     Text {
-                        horizontal-stretch: 1;
-                        text: root.elapsed + " / " + root.total;
+                        text: root.now-title == "" ? "Ничего не играет" : root.now-title;
+                        color: root.now-title == "" ? Theme.muted : Theme.text;
+                        font-size: 15px;
+                        font-weight: 600;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: root.now-link == "" ? root.now-artist : root.now-artist + " · SoundCloud";
                         color: Theme.muted;
-                        font-size: 12px;
-                        horizontal-alignment: right;
-                        vertical-alignment: center;
+                        font-size: 13px;
+                        overflow: elide;
                     }
-                    VerticalLayout {
-                        alignment: center;
-                        Icon { source: Icons.volume; colorize: Theme.muted; width: 18px; height: 18px; }
+                }
+            }
+
+            // управление по центру
+            HorizontalLayout {
+                x: (parent.width - self.width) / 2;
+                y: 10px;
+                width: 276px;
+                height: 56px;
+                spacing: 12px;
+                VerticalLayout { alignment: center; RoundButton { icon: Icons.shuffle; glyph: 19px; active: root.shuffle; clicked => { root.shuffle = !root.shuffle; } } }
+                VerticalLayout { alignment: center; RoundButton { icon: Icons.prev; clicked => { root.prev(); } } }
+                RoundButton {
+                    width: 56px;
+                    primary: true;
+                    glyph: 22px;
+                    icon: root.playing ? Icons.pause : Icons.play;
+                    clicked => { root.toggle(); }
+                }
+                VerticalLayout { alignment: center; RoundButton { icon: Icons.next; clicked => { root.next(); } } }
+                VerticalLayout { alignment: center; RoundButton { icon: Icons.repeat; glyph: 19px; active: root.repeat; clicked => { root.repeat = !root.repeat; } } }
+            }
+
+            // время и перемотка под кнопками
+            HorizontalLayout {
+                x: (parent.width - self.width) / 2;
+                y: 74px;
+                width: 440px;
+                height: 18px;
+                spacing: 10px;
+                Text {
+                    width: 40px;
+                    text: root.elapsed;
+                    color: Theme.muted;
+                    font-size: 12px;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    Bar {
+                        value: root.progress;
+                        picked(v) => { root.seek(v); }
                     }
-                    VerticalLayout {
-                        alignment: center;
-                        Bar {
-                            width: 96px;
-                            value: root.volume;
-                            draggable: true;
-                            picked(v) => {
-                                root.volume = v;
-                                root.volume-picked(v);
-                            }
+                }
+                Text {
+                    width: 40px;
+                    text: root.total;
+                    color: Theme.muted;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                }
+            }
+
+            HorizontalLayout {
+                x: parent.width - self.width - 22px;
+                y: 20px;
+                width: 200px;
+                height: 64px;
+                spacing: 10px;
+                alignment: end;
+                if root.now-link != "": VerticalLayout {
+                    alignment: center;
+                    RoundButton { icon: Icons.open; glyph: 18px; clicked => { root.open-now(); } }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Icon { source: Icons.volume; colorize: Theme.muted; width: 20px; height: 20px; }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Bar {
+                        width: 96px;
+                        value: root.volume;
+                        draggable: true;
+                        picked(v) => {
+                            root.volume = v;
+                            root.volume-picked(v);
                         }
                     }
                 }
