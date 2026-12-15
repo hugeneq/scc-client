@@ -63,7 +63,7 @@ jobs:
           "LINK $link"
           New-Item -ItemType Directory -Force preview | Out-Null
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          Add-Type -Name Win -Namespace Native -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);'
+          Add-Type -Name Win -Namespace Native -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); [DllImport("user32.dll")] public static extern void mouse_event(int f, int dx, int dy, int d, int e);'
           function Memory($p, $label) {
             $p.Refresh()
             $web = (Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Measure-Object PrivateMemorySize64 -Sum).Sum
@@ -90,6 +90,24 @@ jobs:
           $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
           $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
           $bitmap.Save("$pwd\preview\live.png")
+
+          # у больших плейлистов виджет отдаёт часть треков без названий: проверяем, что их можно узнать отдельно
+          $last = Get-Content preview\widget.log | Where-Object { $_ -like '*"type":"list"*' } | Select-Object -Last 1 | ConvertFrom-Json
+          $stub = $last.sounds | Where-Object { -not $_.title } | Select-Object -First 1
+          "TRACKS in widget: $($last.sounds.Count), without title: $(@($last.sounds | Where-Object { -not $_.title }).Count)"
+          if ($stub) {
+            try {
+              $r = Invoke-RestMethod "https://soundcloud.com/oembed?format=json&url=https://api.soundcloud.com/tracks/$($stub.id)"
+              "OEMBED for untitled track ok: $($r.title) | $($r.author_name)"
+            } catch { "OEMBED for untitled track failed: $($_.Exception.Message)" }
+          }
+
+          # прокручиваем список вниз и снимаем ещё раз
+          [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point(640, 420)
+          1..60 | ForEach-Object { [Native.Win]::mouse_event(0x0800, 0, 0, -120, 0); Start-Sleep -Milliseconds 40 }
+          Start-Sleep -Seconds 3
+          $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+          $bitmap.Save("$pwd\preview\live-scrolled.png")
           Stop-Process -Id $p.Id
 
       - name: Publish preview to the preview branch

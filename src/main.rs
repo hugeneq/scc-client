@@ -531,7 +531,8 @@ fn set_rows(app: &App, state: &Arc<Mutex<State>>, tracks: Vec<Track>) {
         .collect();
     let total: u64 = tracks.iter().map(|t| t.ms).sum();
     let mut meta = format!("{} {}", tracks.len(), plural(tracks.len()));
-    if total > 0 {
+    // длину показываем, только когда она известна для каждого трека
+    if total > 0 && tracks.iter().all(|t| t.ms > 0) {
         meta = format!("{meta} · {}", length(total));
     }
     let items = tracks
