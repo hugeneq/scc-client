@@ -4,6 +4,10 @@ on:
   push:
     branches-ignore: [preview]
   workflow_dispatch:
+    inputs:
+      link:
+        description: Ссылка SoundCloud, которую приложение откроет в проверке
+        default: https://soundcloud.com/forss/sets/soulhack
 
 # write нужен только чтобы выложить снимки интерфейса в ветку preview
 permissions:
@@ -51,7 +55,12 @@ jobs:
 
       - name: Smoke test (starts, plays a real link, memory)
         shell: pwsh
+        env:
+          LINK: ${{ inputs.link }}
         run: |
+          $link = if ($env:LINK) { $env:LINK } else { 'https://soundcloud.com/forss/sets/soulhack' }
+          if ($link -notmatch '^https://(on\.)?soundcloud\.com/[\w\-/%.]+(\?[\w=&%.\-]*)?$') { throw "unexpected link: $link" }
+          "LINK $link"
           New-Item -ItemType Directory -Force preview | Out-Null
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           Add-Type -Name Win -Namespace Native -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);'
@@ -68,7 +77,7 @@ jobs:
           Start-Sleep -Seconds 2
 
           $env:SC_LOG = "$pwd\preview\widget.log"
-          $p = Start-Process .\sc-client.exe -ArgumentList "https://soundcloud.com/forss/sets/soulhack" -PassThru
+          $p = Start-Process .\sc-client.exe -ArgumentList $link -PassThru
           Start-Sleep -Seconds 40
           if ($p.HasExited) { throw "sc-client.exe closed while playing, code $($p.ExitCode)" }
           Memory $p "playing"
