@@ -6,13 +6,17 @@ mod cover;
 mod player;
 #[cfg(feature = "snapshot")]
 mod snapshot;
+mod widget;
 
+use std::collections::HashSet;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
+use serde_json::Value;
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak};
 
 slint::include_modules!();
@@ -21,6 +25,7 @@ slint::include_modules!();
 enum Source {
     Cloud(String), // urn трека в SoundCloud
     File(PathBuf), // файл из папки "Музыка"
+    Widget(usize), // номер в плейлисте виджета
 }
 
 #[derive(Clone)]
@@ -29,7 +34,8 @@ struct Track {
     title: String,
     artist: String,
     ms: u64,
-    art: String, // ссылка на обложку, у файлов пусто
+    art: String,  // ссылка на обложку, у файлов пусто
+    link: String, // страница на SoundCloud
 }
 
 impl Track {
@@ -37,6 +43,7 @@ impl Track {
         match &self.source {
             Source::Cloud(urn) => urn.clone(),
             Source::File(path) => path.display().to_string(),
+            Source::Widget(index) => format!("widget:{index}"),
         }
     }
 }
@@ -51,10 +58,29 @@ struct State {
     playlists: Vec<(String, String)>, // (urn, название)
     epoch: u64,                       // номер списка, чтобы не клеить чужие обложки
     covers: Option<Sender<CoverJob>>,
+    link: Option<LinkList>, // последняя открытая ссылка
+    showing_link: bool,     // на экране именно она
+    on_widget: bool,        // играет виджет, а не плеер Windows
+}
+
+struct LinkList {
+    number: u64,
+    url: String,
+    kicker: String,
+    title: String,
+    tracks: Vec<Track>,
+    asked: HashSet<usize>, // строки, названия которых уже запрошены
+}
+
+// треки, про которые виджет отдал только номер
+struct FillJob {
+    number: u64,
+    items: Vec<(usize, u64)>, // (строка, id трека)
 }
 
 struct CoverJob {
     epoch: u64,
+    hero: bool, // первая картинка идёт ещё и в шапку
     items: Vec<(usize, String)>, // (строка списка, ссылка)
 }
 
@@ -73,6 +99,8 @@ struct Deck {
     generation: Arc<AtomicU64>,
     player: Sender<player::Cmd>,
     loads: Sender<(Track, u64)>,
+    fills: Sender<FillJob>,
+    widget: widget::Widget,
 }
 
 impl Deck {
@@ -85,29 +113,17 @@ impl Deck {
             state.pos = index;
             state.started = true;
             state.current_ms = track.ms;
+            state.on_widget = matches!(track.source, Source::Widget(_));
             track
         };
         let number = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
         let _ = self.player.send(player::Cmd::Stop);
-        app.set_now_id(track.id().into());
-        let id = track.id();
-        let shown = app.get_rows().iter().find(|row| row.id.as_str() == id);
-        match shown {
-            Some(row) => {
-                app.set_now_cover(row.cover);
-                app.set_has_now_cover(row.has_cover);
-            }
-            None => {
-                app.set_now_cover(Image::default());
-                app.set_has_now_cover(false);
-            }
+        show_now(app, &track);
+        match track.source {
+            Source::Widget(i) => self.widget.run(&format!("player.play({i})")),
+            _ => self.widget.run("player.pause()"),
         }
-        app.set_now_title(track.title.as_str().into());
-        app.set_now_artist(track.artist.as_str().into());
-        app.set_progress(0.0);
-        app.set_elapsed("0:00".into());
-        app.set_total(clock(track.ms).into());
-        app.set_playing(false);
+        // обложка для плеера, а для своих треков и скачивание
         let _ = self.loads.send((track, number));
     }
 
@@ -118,6 +134,273 @@ impl Deck {
             state.queue = state.shown.clone();
         }
         self.start(app, index);
+    }
+
+    // вставили ссылку: всё остальное замолкает, играет виджет
+    fn open_link(&self, app: &App, url: String, title: String, author: String) {
+        self.generation.fetch_add(1, Ordering::SeqCst);
+        let _ = self.player.send(player::Cmd::Stop);
+        {
+            let mut state = self.state.lock().unwrap();
+            let number = state.link.as_ref().map_or(0, |l| l.number) + 1;
+            let kicker = if author.is_empty() {
+                "SoundCloud".to_string()
+            } else {
+                format!("SoundCloud · {author}")
+            };
+            state.link = Some(LinkList {
+                number,
+                url: url.clone(),
+                kicker,
+                title,
+                tracks: Vec::new(),
+                asked: HashSet::new(),
+            });
+            state.on_widget = true;
+            state.started = false;
+            state.queue.clear();
+            state.pos = 0;
+        }
+        app.set_section(0);
+        app.set_status("".into());
+        app.set_loading(true);
+        app.set_now_id("".into());
+        app.set_now_title("".into());
+        app.set_now_artist("".into());
+        app.set_now_link("".into());
+        app.set_has_now_cover(false);
+        app.set_playing(false);
+        app.set_progress(0.0);
+        app.set_elapsed("0:00".into());
+        app.set_total("0:00".into());
+        render_link(app, &self.state);
+        if let Err(error) = self.widget.load(app, &url, app.get_volume()) {
+            app.set_loading(false);
+            app.set_status(error.into());
+        }
+    }
+
+    // сообщения со страницы виджета
+    fn on_message(&self, app: &App, body: &str) {
+        let Ok(message) = serde_json::from_str::<Value>(body) else {
+            return;
+        };
+        let ours = self.state.lock().unwrap().on_widget;
+        match message["type"].as_str() {
+            Some("boot") => self.widget.booted(),
+            Some("list") => self.on_list(app, &message["sounds"]),
+            Some("now") if ours => self.on_now(app, &message),
+            Some("progress") if ours => {
+                let pos = message["pos"].as_u64().unwrap_or(0);
+                let len = message["len"].as_u64().unwrap_or(0);
+                self.state.lock().unwrap().current_ms = len;
+                app.set_playing(true);
+                app.set_progress(if len > 0 { pos as f32 / len as f32 } else { 0.0 });
+                app.set_elapsed(clock(pos).into());
+                app.set_total(clock(len).into());
+            }
+            Some("pause") | Some("finish") if ours => app.set_playing(false),
+            Some("error") => {
+                app.set_loading(false);
+                app.set_status(message["text"].as_str().unwrap_or("Ошибка виджета").into());
+            }
+            _ => {}
+        }
+    }
+
+    fn on_list(&self, app: &App, sounds: &Value) {
+        let Some(sounds) = sounds.as_array() else {
+            return;
+        };
+        let (changed, fill) = {
+            let mut state = self.state.lock().unwrap();
+            let showing = state.showing_link;
+            let Some(link) = state.link.as_mut() else {
+                return;
+            };
+            let tracks: Vec<Track> = sounds
+                .iter()
+                .enumerate()
+                .map(|(i, sound)| widget_track(i, sound, link.tracks.get(i)))
+                .collect();
+            let changed = tracks.len() != link.tracks.len()
+                || tracks.iter().zip(&link.tracks).any(|(a, b)| {
+                    (&a.title, &a.artist, a.ms, &a.art) != (&b.title, &b.artist, b.ms, &b.art)
+                });
+            let mut items = Vec::new();
+            for (i, track) in tracks.iter().enumerate() {
+                let id = sounds[i]["id"].as_u64().unwrap_or(0);
+                if track.title.is_empty() && id > 0 && link.asked.insert(i) {
+                    items.push((i, id));
+                }
+            }
+            let number = link.number;
+            link.tracks = tracks;
+            (changed && showing, FillJob { number, items })
+        };
+        app.set_loading(false);
+        if changed {
+            render_link(app, &self.state);
+        }
+        if !fill.items.is_empty() {
+            let _ = self.fills.send(fill);
+        }
+    }
+
+    // виджет переключил трек (сам или по нашей команде)
+    fn on_now(&self, app: &App, message: &Value) {
+        let index = message["index"].as_u64().unwrap_or(0) as usize;
+        let track = {
+            let mut state = self.state.lock().unwrap();
+            let Some(link) = state.link.as_mut() else {
+                return;
+            };
+            let track = widget_track(index, &message["sound"], link.tracks.get(index));
+            if let Some(slot) = link.tracks.get_mut(index) {
+                *slot = track.clone();
+            }
+            let tracks = link.tracks.clone();
+            state.queue = tracks;
+            state.pos = index;
+            state.started = true;
+            state.current_ms = track.ms;
+            track
+        };
+        if app.get_now_id().as_str() != track.id() || app.get_now_title().as_str() != track.title {
+            show_now(app, &track);
+            let _ = self.loads.send((track, self.generation.load(Ordering::SeqCst)));
+        }
+        app.set_status("".into());
+        app.set_loading(false);
+        app.set_playing(true);
+    }
+}
+
+// что виджет знает о треке; пустое берём из того, что узнали раньше
+fn widget_track(index: usize, sound: &Value, old: Option<&Track>) -> Track {
+    let text = |key: &str, before: Option<&String>| match sound[key].as_str() {
+        Some(value) if !value.is_empty() => value.to_string(),
+        _ => before.cloned().unwrap_or_default(),
+    };
+    Track {
+        source: Source::Widget(index),
+        title: text("title", old.map(|t| &t.title)),
+        artist: text("artist", old.map(|t| &t.artist)),
+        art: text("art", old.map(|t| &t.art)),
+        link: text("url", old.map(|t| &t.link)),
+        ms: sound["ms"].as_u64().filter(|ms| *ms > 0).unwrap_or(old.map_or(0, |t| t.ms)),
+    }
+}
+
+fn shown_title(index: usize, track: &Track) -> String {
+    if track.title.is_empty() {
+        format!("Трек {}", index + 1)
+    } else {
+        track.title.clone()
+    }
+}
+
+fn show_now(app: &App, track: &Track) {
+    let id = track.id();
+    app.set_now_id(id.as_str().into());
+    match app.get_rows().iter().find(|row| row.id.as_str() == id) {
+        Some(row) => {
+            app.set_now_cover(row.cover);
+            app.set_has_now_cover(row.has_cover);
+        }
+        None => {
+            app.set_now_cover(Image::default());
+            app.set_has_now_cover(false);
+        }
+    }
+    let index = match track.source {
+        Source::Widget(i) => i,
+        _ => 0,
+    };
+    app.set_now_title(shown_title(index, track).into());
+    app.set_now_artist(track.artist.as_str().into());
+    app.set_now_link(track.link.as_str().into());
+    app.set_progress(0.0);
+    app.set_elapsed("0:00".into());
+    app.set_total(clock(track.ms).into());
+    app.set_playing(false);
+}
+
+fn render_link(app: &App, state: &Arc<Mutex<State>>) {
+    let (kicker, title, url, tracks) = {
+        let state = state.lock().unwrap();
+        let Some(link) = &state.link else {
+            return;
+        };
+        (link.kicker.clone(), link.title.clone(), link.url.clone(), link.tracks.clone())
+    };
+    app.set_kicker(kicker.into());
+    app.set_heading(title.into());
+    set_rows(app, state, tracks);
+    app.set_source_link(url.into());
+    state.lock().unwrap().showing_link = true;
+}
+
+// название, которое узнали отдельно, для одной строки
+fn apply_filled(app: &App, state: &Arc<Mutex<State>>, number: u64, index: usize, found: api::Embed) {
+    let mut state = state.lock().unwrap();
+    let Some(link) = state.link.as_mut().filter(|l| l.number == number) else {
+        return;
+    };
+    let Some(track) = link.tracks.get_mut(index) else {
+        return;
+    };
+    if !track.title.is_empty() {
+        return;
+    }
+    track.title = found.title;
+    track.artist = found.author;
+    track.art = found.art;
+    let track = track.clone();
+    let id = track.id();
+    if let Some(slot) = state.queue.get_mut(index).filter(|t| t.id() == id) {
+        *slot = track.clone();
+    }
+    if !state.showing_link {
+        return;
+    }
+    if let Some(slot) = state.shown.get_mut(index) {
+        *slot = track.clone();
+    }
+    let rows = app.get_rows();
+    if let Some(mut row) = rows.row_data(index) {
+        row.title = track.title.as_str().into();
+        row.sub = track.artist.as_str().into();
+        rows.set_row_data(index, row);
+    }
+    if let Some(covers) = &state.covers {
+        let _ = covers.send(CoverJob {
+            epoch: state.epoch,
+            hero: index == 0,
+            items: vec![(index, track.art)],
+        });
+    }
+}
+
+fn fill_worker(jobs: Receiver<FillJob>, api: api::Api, ui: Weak<App>, state: Arc<Mutex<State>>) {
+    for job in jobs {
+        let number = job.number;
+        for (index, id) in job.items {
+            if state.lock().unwrap().link.as_ref().map(|l| l.number) != Some(number) {
+                break;
+            }
+            let Some(found) = api.oembed(&format!("https://api.soundcloud.com/tracks/{id}")) else {
+                continue;
+            };
+            let state = state.clone();
+            let _ = ui.upgrade_in_event_loop(move |app| apply_filled(&app, &state, number, index, found));
+        }
+    }
+}
+
+fn open_in_browser(url: &str) {
+    if url.starts_with("https://soundcloud.com/") {
+        let _ = std::process::Command::new("explorer").arg(url).spawn();
     }
 }
 
@@ -151,9 +434,10 @@ fn length(ms: u64) -> String {
 fn set_rows(app: &App, state: &Arc<Mutex<State>>, tracks: Vec<Track>) {
     let rows: Vec<Row> = tracks
         .iter()
-        .map(|t| Row {
+        .enumerate()
+        .map(|(i, t)| Row {
             id: t.id().into(),
-            title: t.title.as_str().into(),
+            title: shown_title(i, t).into(),
             sub: t.artist.as_str().into(),
             time: if t.ms > 0 { clock(t.ms).into() } else { "".into() },
             cover: Image::default(),
@@ -172,6 +456,7 @@ fn set_rows(app: &App, state: &Arc<Mutex<State>>, tracks: Vec<Track>) {
         .map(|(i, t)| (i, t.art.clone()))
         .collect();
 
+    app.set_source_link("".into());
     app.set_hero_cover(Image::default());
     app.set_has_hero_cover(false);
     app.set_tint(slint::Color::from_rgb_u8(0x2a, 0x27, 0x1c));
@@ -180,10 +465,15 @@ fn set_rows(app: &App, state: &Arc<Mutex<State>>, tracks: Vec<Track>) {
 
     let mut state = state.lock().unwrap();
     state.shown = tracks;
+    state.showing_link = false;
     state.epoch += 1;
     let epoch = state.epoch;
     if let Some(covers) = &state.covers {
-        let _ = covers.send(CoverJob { epoch, items });
+        let _ = covers.send(CoverJob {
+            epoch,
+            hero: true,
+            items,
+        });
     }
 }
 
@@ -195,7 +485,7 @@ fn cover_worker(jobs: Receiver<CoverJob>, api: api::Api, ui: Weak<App>, state: A
         if stale() {
             continue;
         }
-        if let Some((_, url)) = job.items.first() {
+        if let Some((_, url)) = job.items.first().filter(|_| job.hero) {
             let hero = api.cover(url, true).ok().and_then(|b| cover::decode(&b, 296));
             if let Some(pixels) = hero {
                 let state = state.clone();
@@ -263,6 +553,7 @@ fn scan(dir: &Path, depth: u32, out: &mut Vec<Track>) {
                 artist: "Файл на компьютере".to_string(),
                 ms: 0,
                 art: String::new(),
+                link: String::new(),
             });
         }
     }
@@ -284,11 +575,24 @@ fn browse_worker(
     views: Arc<AtomicU64>,
 ) {
     for (view, job) in jobs {
-        let autoplay = matches!(job, Browse::Link(_));
+        // ссылка: узнаём название без ключей и отдаём виджету
+        if let Browse::Link(link) = &job {
+            let url = api.clean_link(link);
+            let (title, author) = match api.oembed(&url) {
+                Some(found) => (found.title, found.author),
+                None => ("По ссылке".to_string(), String::new()),
+            };
+            if views.load(Ordering::SeqCst) == view {
+                let _ = ui.upgrade_in_event_loop(move |app| {
+                    app.invoke_link_ready(url.into(), title.into(), author.into());
+                });
+            }
+            continue;
+        }
         // (надпись над заголовком, заголовок, треки, плейлисты)
         let result = match job {
             Browse::Search(q) => api.search(&q).map(|t| ("Поиск", q, t, None)),
-            Browse::Link(link) => api.open_link(&link).map(|(title, t)| ("По ссылке", title, t, None)),
+            Browse::Link(_) => continue,
             Browse::Mine => api
                 .mine()
                 .map(|(t, p)| ("Коллекция", "Мне нравится".to_string(), t, Some(p))),
@@ -313,11 +617,7 @@ fn browse_worker(
                     app.set_status("".into());
                     app.set_kicker(kicker.into());
                     app.set_heading(heading.into());
-                    let play_now = autoplay && !tracks.is_empty();
                     set_rows(&app, &state, tracks);
-                    if play_now {
-                        app.invoke_play_row(0);
-                    }
                 });
             }
             Err(error) => {
@@ -355,6 +655,7 @@ fn load_worker(
             }
         }
         let result = match &track.source {
+            Source::Widget(_) => continue,
             Source::File(path) => Ok(Some(path.clone())),
             Source::Cloud(urn) => {
                 status(&ui, "Загружаю трек…");
@@ -418,6 +719,11 @@ fn main() -> Result<(), slint::PlatformError> {
     let (browse, browse_jobs) = mpsc::channel();
     let (loads, load_jobs) = mpsc::channel();
     let (covers, cover_jobs) = mpsc::channel();
+    let (fills, fill_jobs) = mpsc::channel();
+    {
+        let (api, ui, state) = (api.clone(), app.as_weak(), state.clone());
+        thread::spawn(move || fill_worker(fill_jobs, api, ui, state));
+    }
     state.lock().unwrap().covers = Some(covers);
     {
         let (api, ui, state) = (api.clone(), app.as_weak(), state.clone());
@@ -438,6 +744,8 @@ fn main() -> Result<(), slint::PlatformError> {
         generation,
         player: player.clone(),
         loads,
+        fills,
+        widget: widget::Widget::default(),
     };
 
     {
@@ -449,6 +757,10 @@ fn main() -> Result<(), slint::PlatformError> {
             let view = views.fetch_add(1, Ordering::SeqCst) + 1;
             app.set_status("".into());
             set_rows(&app, &state, Vec::new());
+            // открытая ссылка остаётся в разделе «Поиск»
+            if section == 0 {
+                render_link(&app, &state);
+            }
             let job = match section {
                 1 => Some(Browse::Mine),
                 2 => Some(Browse::Files),
@@ -512,7 +824,11 @@ fn main() -> Result<(), slint::PlatformError> {
             };
             let started = deck.state.lock().unwrap().started;
             if started {
-                let _ = deck.player.send(player::Cmd::Toggle);
+                if deck.state.lock().unwrap().on_widget {
+                    deck.widget.run("player.toggle()");
+                } else {
+                    let _ = deck.player.send(player::Cmd::Toggle);
+                }
             } else {
                 deck.start_from_list(&app, 0);
             }
@@ -541,13 +857,21 @@ fn main() -> Result<(), slint::PlatformError> {
     {
         let deck = deck.clone();
         app.on_seek(move |fraction| {
-            let known = deck.state.lock().unwrap().current_ms;
-            let _ = deck.player.send(player::Cmd::Seek(fraction, known));
+            let (on_widget, known) = {
+                let state = deck.state.lock().unwrap();
+                (state.on_widget, state.current_ms)
+            };
+            if on_widget {
+                deck.widget.run(&format!("player.seek({fraction})"));
+            } else {
+                let _ = deck.player.send(player::Cmd::Seek(fraction, known));
+            }
         });
     }
     {
-        let player = player.clone();
+        let (player, widget) = (player.clone(), deck.widget.clone());
         app.on_volume_picked(move |volume| {
+            widget.run(&format!("player.volume({volume})"));
             let _ = player.send(player::Cmd::Volume(volume));
         });
     }
@@ -571,6 +895,48 @@ fn main() -> Result<(), slint::PlatformError> {
                 Err(error) => app.set_status(error.into()),
             }
         });
+    }
+    {
+        let (ui, deck) = (app.as_weak(), deck.clone());
+        app.on_link_ready(move |url, title, author| {
+            if let Some(app) = ui.upgrade() {
+                deck.open_link(&app, url.into(), title.into(), author.into());
+            }
+        });
+    }
+    {
+        let (ui, deck) = (app.as_weak(), deck.clone());
+        let log = std::env::var_os("SC_LOG"); // для проверки на сборочном сервере
+        app.on_widget_message(move |body| {
+            if let Some(path) = &log {
+                if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+                    let _ = writeln!(file, "{body}");
+                }
+            }
+            if let Some(app) = ui.upgrade() {
+                deck.on_message(&app, &body);
+            }
+        });
+    }
+    {
+        let ui = app.as_weak();
+        app.on_open_now(move || {
+            if let Some(app) = ui.upgrade() {
+                open_in_browser(&app.get_now_link());
+            }
+        });
+    }
+    {
+        let ui = app.as_weak();
+        app.on_open_source(move || {
+            if let Some(app) = ui.upgrade() {
+                open_in_browser(&app.get_source_link());
+            }
+        });
+    }
+    // sc-client.exe <ссылка> сразу открывает её
+    if let Some(link) = std::env::args().nth(1).filter(|a| a.contains("soundcloud.com/")) {
+        app.invoke_search(link.into());
     }
 
     app.run()

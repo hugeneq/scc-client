@@ -63,6 +63,8 @@ fn scene(app: &App, number: usize) {
             app.set_heading("Ночной вайб".into());
             app.set_meta("6 треков · 21 мин".into());
             app.set_now_id("1".into());
+            app.set_source_link("https://soundcloud.com/demo".into());
+            app.set_now_link("https://soundcloud.com/demo".into());
             app.set_now_title(demo[1].0.into());
             app.set_now_artist(demo[1].1.into());
             app.set_now_cover(Image::from_rgba8(art(112, demo[1].3, demo[1].4, 1)));

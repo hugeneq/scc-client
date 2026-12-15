@@ -33,18 +33,6 @@ jobs:
           SC_SNAPSHOT_DIR: preview
         run: cargo run --release --features snapshot
 
-      - name: Publish preview to the preview branch
-        if: hashFiles('preview/*.png') != ''
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          cd preview
-          git init -q -b preview
-          git add .
-          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "UI preview for $GITHUB_SHA"
-          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" preview
-
       - name: Build exe
         run: cargo build --release
 
@@ -61,15 +49,51 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Copy-Item target\release\sc-client.exe .
 
-      - name: Smoke test (starts, stays alive, memory)
+      - name: Smoke test (starts, plays a real link, memory)
         shell: pwsh
         run: |
+          New-Item -ItemType Directory -Force preview | Out-Null
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          Add-Type -Name Win -Namespace Native -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);'
+          function Memory($p, $label) {
+            $p.Refresh()
+            $web = (Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Measure-Object PrivateMemorySize64 -Sum).Sum
+            "MEMORY $label app {0:N0} MB, webview {1:N0} MB (private)" -f ($p.PrivateMemorySize64 / 1MB), ($web / 1MB)
+          }
           $p = Start-Process .\sc-client.exe -PassThru
-          Start-Sleep -Seconds 12
+          Start-Sleep -Seconds 8
           if ($p.HasExited) { throw "sc-client.exe closed on start, code $($p.ExitCode)" }
-          $p.Refresh()
-          "MEMORY working set {0:N1} MB, private {1:N1} MB" -f ($p.WorkingSet64 / 1MB), ($p.PrivateMemorySize64 / 1MB)
+          Memory $p "idle"
           Stop-Process -Id $p.Id
+          Start-Sleep -Seconds 2
+
+          $env:SC_LOG = "$pwd\preview\widget.log"
+          $p = Start-Process .\sc-client.exe -ArgumentList "https://soundcloud.com/forss/sets/soulhack" -PassThru
+          Start-Sleep -Seconds 40
+          if ($p.HasExited) { throw "sc-client.exe closed while playing, code $($p.ExitCode)" }
+          Memory $p "playing"
+          $p.Refresh()
+          [Native.Win]::ShowWindow($p.MainWindowHandle, 3) | Out-Null
+          [Native.Win]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
+          Start-Sleep -Seconds 3
+          $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bitmap = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+          $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+          $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+          $bitmap.Save("$pwd\preview\live.png")
+          Stop-Process -Id $p.Id
+
+      - name: Publish preview to the preview branch
+        if: always() && hashFiles('preview/*') != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd preview
+          git init -q -b preview
+          git add .
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "UI preview for $GITHUB_SHA"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" preview
 
       - uses: actions/upload-artifact@v4
         with:

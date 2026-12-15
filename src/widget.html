@@ -1,0 +1,75 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>html,body{margin:0;overflow:hidden}iframe{border:0;width:600px;height:1200px}</style>
+</head>
+<body>
+<iframe id="frame" allow="autoplay"></iframe>
+<script>
+const send = message => window.ipc.postMessage(JSON.stringify(message));
+const failed = () => send({type: 'error', text: 'SoundCloud не открывается. Проверь интернет или включи VPN'});
+
+// всё управление идёт через официальный Widget API
+const player = (() => {
+  const frame = document.getElementById('frame');
+  let widget = null, volume = 70, timer = 0, last = 0;
+
+  const info = s => s ? {
+    id: s.id || 0,
+    title: s.title || '',
+    artist: (s.user && s.user.username) || '',
+    art: s.artwork_url || (s.user && s.user.avatar_url) || '',
+    ms: s.duration || 0,
+    url: s.permalink_url || ''
+  } : null;
+  const list = () => widget.getSounds(sounds => send({type: 'list', sounds: (sounds || []).map(info)}));
+  const now = () => widget.getCurrentSoundIndex(index =>
+    widget.getCurrentSound(sound => send({type: 'now', index, sound: info(sound)})));
+
+  function ready() {
+    clearTimeout(timer);
+    widget.setVolume(volume);
+    list();
+    widget.play();
+    setTimeout(list, 2500);
+    setTimeout(list, 7000);
+  }
+
+  function load(link, level) {
+    volume = Math.round(level * 100);
+    clearTimeout(timer);
+    timer = setTimeout(() => send({type: 'error', text: 'Виджет SoundCloud не ответил. Проверь ссылку и VPN'}), 20000);
+    if (widget) {
+      widget.load(link, {auto_play: true, single_active: false, callback: ready});
+      return;
+    }
+    frame.src = 'https://w.soundcloud.com/player/?auto_play=true&single_active=false&url=' + encodeURIComponent(link);
+    widget = SC.Widget(frame);
+    const E = SC.Widget.Events;
+    widget.bind(E.READY, ready);
+    widget.bind(E.PLAY, () => { now(); list(); });
+    widget.bind(E.PAUSE, () => send({type: 'pause'}));
+    widget.bind(E.FINISH, () => send({type: 'finish'}));
+    widget.bind(E.ERROR, () => send({type: 'error', text: 'SoundCloud не смог проиграть этот трек'}));
+    widget.bind(E.PLAY_PROGRESS, e => {
+      const t = Date.now();
+      if (t - last < 250) return;
+      last = t;
+      widget.getDuration(len => send({type: 'progress', pos: Math.round(e.currentPosition), len: Math.round(len)}));
+    });
+  }
+
+  return {
+    load,
+    play: i => { if (widget) { widget.skip(i); widget.play(); } },
+    toggle: () => widget && widget.toggle(),
+    pause: () => widget && widget.pause(),
+    seek: f => widget && widget.getDuration(len => widget.seekTo(len * f)),
+    volume: v => { volume = Math.round(v * 100); if (widget) widget.setVolume(volume); }
+  };
+})();
+</script>
+<script src="https://w.soundcloud.com/player/api.js" onload="send({type: 'boot'})" onerror="failed()"></script>
+</body>
+</html>

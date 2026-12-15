@@ -121,6 +121,7 @@ fn track(t: &Value) -> Option<Track> {
             .or_else(|| t["user"]["avatar_url"].as_str())
             .unwrap_or("")
             .to_string(),
+        link: t["permalink_url"].as_str().unwrap_or("").to_string(),
     })
 }
 
@@ -157,6 +158,12 @@ fn segments(playlist: &str, base: &Url) -> Result<Vec<Url>, String> {
         return Err("Пустой плейлист потока".to_string());
     }
     Ok(out)
+}
+
+pub struct Embed {
+    pub title: String,
+    pub author: String,
+    pub art: String,
 }
 
 #[derive(Clone)]
@@ -319,24 +326,35 @@ impl Api {
         Ok(out)
     }
 
-    // вставленная ссылка: плейлист (альбом) или отдельный трек
-    pub fn open_link(&self, link: &str) -> Result<(String, Vec<Track>), String> {
+    // ссылка без меток отслеживания; короткую on.soundcloud.com разворачиваем
+    pub fn clean_link(&self, link: &str) -> String {
         let link = link.trim();
-        let link = if link.starts_with("http") {
+        let mut link = if link.starts_with("http") {
             link.to_string()
         } else {
             format!("https://{link}")
         };
-        let found = self.json("/resolve", &[("url", link.as_str())])?;
-        let title = found["title"].as_str().unwrap_or("По ссылке").to_string();
-        match found["kind"].as_str() {
-            Some("playlist") => {
-                let urn = found["urn"].as_str().ok_or("Плейлист не найден")?;
-                Ok((title, self.playlist(urn)?))
+        if link.contains("on.soundcloud.com/") {
+            if let Ok(res) = self.http.get(&link).send() {
+                link = res.url().to_string();
             }
-            Some("track") => Ok((title, track(&found).into_iter().collect())),
-            _ => Err("Это не ссылка на плейлист или трек".to_string()),
         }
+        link.split(['?', '#']).next().unwrap_or_default().to_string()
+    }
+
+    // открытый oEmbed: название и автор без всяких ключей
+    pub fn oembed(&self, link: &str) -> Option<Embed> {
+        let mut url = Url::parse("https://soundcloud.com/oembed").ok()?;
+        url.query_pairs_mut()
+            .append_pair("format", "json")
+            .append_pair("url", link);
+        let response = self.http.get(url).send().ok()?.error_for_status().ok()?;
+        let v: Value = response.json().ok()?;
+        let author = v["author_name"].as_str().unwrap_or("").to_string();
+        let title = v["title"].as_str()?;
+        let title = title.strip_suffix(&format!(" by {author}")).unwrap_or(title).to_string();
+        let art = v["thumbnail_url"].as_str().unwrap_or("").to_string();
+        Some(Embed { title, author, art })
     }
 
     // скачивает куски потока в один временный файл; None, если уже выбрали другой трек

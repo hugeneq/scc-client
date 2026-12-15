@@ -26,6 +26,7 @@ global Icons {
     out property <image> sliders: @image-url("icons/sliders.svg");
     out property <image> volume: @image-url("icons/volume.svg");
     out property <image> note: @image-url("icons/note.svg");
+    out property <image> open: @image-url("icons/open.svg");
 }
 
 component Icon inherits Image {
@@ -351,6 +352,8 @@ export component App inherits Window {
     in property <string> now-id;
     in property <string> now-title;
     in property <string> now-artist;
+    in property <string> now-link;
+    in property <string> source-link;
     in property <image> now-cover;
     in property <bool> has-now-cover;
     in property <string> elapsed: "0:00";
@@ -373,6 +376,10 @@ export component App inherits Window {
     callback seek(float);
     callback volume-picked(float);
     callback save-settings();
+    callback link-ready(string, string, string);
+    callback widget-message(string);
+    callback open-now();
+    callback open-source();
 
     property <bool> has-list: root.section != 3 && root.rows.length > 0;
     property <string> empty-title: root.loading ? "Секунду…"
@@ -380,7 +387,7 @@ export component App inherits Window {
         : root.section == 1 ? "Коллекция пуста"
         : "Тут пока тихо";
     property <string> empty-hint: root.loading ? ""
-        : root.section == 0 ? "Вставь ссылку на плейлист или напиши название трека"
+        : root.section == 0 ? "Вставь ссылку на трек или плейлист и нажми Enter"
         : root.section == 1 ? "Добавь ссылку на свой профиль в настройках"
         : "Положи файлы в папку «Музыка» и открой раздел ещё раз";
 
@@ -489,7 +496,7 @@ export component App inherits Window {
                         Field {
                             width: 560px;
                             search: true;
-                            placeholder: "Трек, артист или ссылка на плейлист";
+                            placeholder: "Вставь ссылку SoundCloud или напиши название";
                             accepted(value) => { root.search(value); }
                         }
                     }
@@ -516,6 +523,10 @@ export component App inherits Window {
                             HorizontalLayout {
                                 alignment: start;
                                 PillButton { label: "Слушать"; with-play: true; clicked => { root.play-row(0); } }
+                                if root.source-link != "": HorizontalLayout {
+                                    padding-left: 10px;
+                                    PillButton { label: "Открыть на SoundCloud"; primary: false; clicked => { root.open-source(); } }
+                                }
                             }
                         }
                     }
@@ -542,12 +553,12 @@ export component App inherits Window {
                         if !root.has-keys && root.section < 2 && !root.loading: VerticalLayout {
                             padding-top: 18px;
                             spacing: 14px;
-                            Text { text: "Для SoundCloud нужны ключи"; color: Theme.faint; font-size: 13px; horizontal-alignment: center; }
+                            Text { text: "Ссылки играют без ключей. Поиск и коллекция работают только с ними"; color: Theme.faint; font-size: 13px; horizontal-alignment: center; }
                             HorizontalLayout {
                                 alignment: center;
                                 spacing: 10px;
-                                PillButton { label: "Добавить ключи"; clicked => { root.go(3); } }
-                                PillButton { label: "Музыка с компьютера"; primary: false; clicked => { root.go(2); } }
+                                PillButton { label: "Музыка с компьютера"; clicked => { root.go(2); } }
+                                PillButton { label: "Добавить ключи"; primary: false; clicked => { root.go(3); } }
                             }
                         }
                     }
@@ -647,7 +658,16 @@ export component App inherits Window {
                             font-weight: 600;
                             overflow: elide;
                         }
-                        Text { text: root.now-artist; color: Theme.muted; font-size: 13px; overflow: elide; }
+                        Text {
+                            text: root.now-link == "" ? root.now-artist : root.now-artist + " · SoundCloud";
+                            color: Theme.muted;
+                            font-size: 13px;
+                            overflow: elide;
+                        }
+                    }
+                    if root.now-link != "": VerticalLayout {
+                        alignment: center;
+                        RoundButton { icon: Icons.open; glyph: 17px; clicked => { root.open-now(); } }
                     }
                 }
 
