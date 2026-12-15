@@ -1,7 +1,7 @@
 ﻿[Setup]
 AppId={{6F1C2C0A-9A55-4D0B-8B0E-2C7A4E1D9B31}
 AppName=SC Client
-AppVersion=0.2.0
+AppVersion=0.3.0
 DefaultDirName={autopf}\SC Client
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest

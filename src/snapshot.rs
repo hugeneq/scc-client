@@ -2,11 +2,27 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use slint::{ComponentHandle, Image, ModelRc, SharedString, TimerMode, VecModel};
+use slint::{ComponentHandle, Image, ModelRc, TimerMode, VecModel};
 
 use crate::{cover, App, Card, Row};
 
-const SCENES: [&str; 5] = ["home", "playlist", "welcome", "settings", "files-small"];
+// сначала основные экраны в фиолетовой теме, потом главная в остальных темах
+const SCENES: [&str; 14] = [
+    "home",
+    "playlist",
+    "welcome",
+    "settings",
+    "home-red",
+    "home-blue",
+    "home-green",
+    "home-pink",
+    "home-dark",
+    "home-mono",
+    "home-light",
+    "playlist-light",
+    "settings-light",
+    "files-small",
+];
 
 fn art(size: u32, base: [u8; 3], shape: [u8; 3], seed: u32) -> cover::Pixels {
     let mut pixels = cover::Pixels::new(size, size);
@@ -25,6 +41,19 @@ fn art(size: u32, base: [u8; 3], shape: [u8; 3], seed: u32) -> cover::Pixels {
 }
 
 fn scene(app: &App, number: usize) {
+    // (какой экран рисуем, какая тема)
+    let (base, theme) = match number {
+        0..=3 => (number, 0),
+        4..=10 => (0, number as i32 - 3),
+        11 => (1, 7),
+        12 => (3, 7),
+        _ => (4, 0),
+    };
+    app.invoke_apply_theme(theme);
+    base_scene(app, base);
+}
+
+fn base_scene(app: &App, number: usize) {
     let demo = [
         ("Ночной маршрут", "Полярный свет", "3:12", [61, 40, 120], [240, 120, 90]),
         ("Тёплый асфальт", "Марта Левина", "2:48", [20, 90, 96], [240, 200, 90]),
@@ -33,12 +62,6 @@ fn scene(app: &App, number: usize) {
         ("Без сигнала", "Лев и компания", "2:57", [70, 80, 40], [220, 220, 130]),
         ("Длинное название трека, которое не помещается в строку целиком и обрезается", "Артист", "5:21", [90, 50, 30], [230, 130, 60]),
     ];
-    app.set_has_keys(number != 2);
-    app.set_playlists(ModelRc::new(VecModel::from(vec![
-        SharedString::from("Ночной вайб"),
-        SharedString::from("Для кодинга"),
-        SharedString::from("В дорогу"),
-    ])));
     match number {
         0 => {
             let cards = [
@@ -87,6 +110,7 @@ fn scene(app: &App, number: usize) {
                 .collect();
             let hero = art(296, demo[0].3, demo[0].4, 0);
             app.set_tint(cover::tint(&hero));
+            app.set_has_tint(true);
             app.set_hero_cover(Image::from_rgba8(hero));
             app.set_has_hero_cover(true);
             app.set_rows(ModelRc::new(VecModel::from(rows)));
@@ -111,11 +135,12 @@ fn scene(app: &App, number: usize) {
             app.set_section(1);
         }
         3 => {
-            app.set_section(4);
-            app.set_status("Сохранено".into());
+            app.set_section(3);
+            app.set_status("".into());
         }
         // самое маленькое окно и файлы без обложек
         _ => {
+            app.set_source_link("".into());
             app.window().set_size(slint::LogicalSize::new(940.0, 700.0));
             let rows: Vec<Row> = demo
                 .iter()
@@ -130,12 +155,12 @@ fn scene(app: &App, number: usize) {
                 })
                 .collect();
             app.set_rows(ModelRc::new(VecModel::from(rows)));
-            app.set_section(3);
+            app.set_section(2);
             app.set_status("".into());
-            app.set_tint(slint::Color::from_rgb_u8(0x2a, 0x1f, 0x4d));
+            app.set_has_tint(false);
             app.set_has_hero_cover(false);
             app.set_kicker("На этом компьютере".into());
-            app.set_heading("Моя музыка".into());
+            app.set_heading("Музыка".into());
             app.set_meta("6 треков".into());
         }
     }
