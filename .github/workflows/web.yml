@@ -1,0 +1,84 @@
+name: web
+
+# Мобильная версия (папка web): проверяем её в эмуляции телефонов с настоящим SoundCloud,
+# складываем скриншоты в ветку preview-web, а при успехе выкладываем на GitHub Pages (ветка gh-pages).
+on:
+  push:
+    branches: [client]
+    paths: ['web/**', '.github/web-check/**', '.github/workflows/web.yml']
+  workflow_dispatch:
+    inputs:
+      link:
+        description: Ссылка SoundCloud для проверки
+        default: https://soundcloud.com/forss/sets/soulhack
+      base:
+        description: Проверить уже выложенный сайт (например https://hugeneq.github.io/scc-client/), пусто = локальная копия
+        default: ''
+
+permissions:
+  contents: write
+
+concurrency:
+  group: web
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Playwright
+        working-directory: .github/web-check
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1.49.1
+          npx playwright install --with-deps chromium webkit
+          npx playwright install chrome || echo "Google Chrome не поставился, будет встроенный Chromium"
+
+      - name: Check the page like a phone
+        id: check
+        working-directory: .github/web-check
+        env:
+          LINK_IN: ${{ inputs.link }}
+          BASE_IN: ${{ inputs.base }}
+        run: |
+          LINK="${LINK_IN:-https://soundcloud.com/forss/sets/soulhack}"
+          if ! [[ "$LINK" =~ ^https://(on\.)?soundcloud\.com/[A-Za-z0-9._~/-]+$ ]]; then echo "Странная ссылка: $LINK"; exit 1; fi
+          BASE="http://localhost:8080/"
+          if [ -n "$BASE_IN" ]; then
+            if ! [[ "$BASE_IN" =~ ^https://[a-z0-9-]+\.github\.io/[A-Za-z0-9._/-]*$ ]]; then echo "Странный адрес сайта: $BASE_IN"; exit 1; fi
+            BASE="$BASE_IN"
+          else
+            (cd ../../web && python3 -m http.server 8080 >/dev/null 2>&1 &)
+            sleep 1
+          fi
+          export LINK BASE OUT="$GITHUB_WORKSPACE/shots"
+          node check.mjs
+
+      - name: Publish screenshots to the preview-web branch
+        if: always() && hashFiles('shots/*') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd shots
+          git init -q -b preview-web
+          git add .
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Web check for $GITHUB_SHA"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" preview-web
+
+      - name: Deploy to the gh-pages branch
+        if: success() && github.ref == 'refs/heads/client' && inputs.base == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          rm -rf site && mkdir site && cp -r web/. site/ && touch site/.nojekyll
+          cd site
+          git init -q -b gh-pages
+          git add .
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Site for $GITHUB_SHA"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" gh-pages

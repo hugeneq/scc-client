@@ -3,6 +3,8 @@ name: build
 on:
   push:
     branches-ignore: [preview]
+    # правки только мобильной версии не должны запускать сборку под Windows
+    paths-ignore: ['web/**', '.github/web-check/**', '.github/workflows/web.yml']
   workflow_dispatch:
     inputs:
       link:
