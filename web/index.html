@@ -106,6 +106,8 @@ svg.i.f { fill: currentColor; stroke: none; }
 .num { color: var(--faint); font-size: 13px; text-align: center; }
 .art { width: 48px; height: 48px; border-radius: 11px; background: var(--raised); object-fit: cover; display: grid; place-items: center; color: var(--faint); }
 .art svg { width: 20px; height: 20px; }
+button.art { overflow: hidden; padding: 0; }
+.art img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .tx { min-width: 0; }
 .tx b { display: block; font-size: 14.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tx span { display: block; color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 1.4em; }
@@ -434,7 +436,7 @@ function loadWidget(link) {
   widget = window.SC.Widget(frame);
   const E = window.SC.Widget.Events;
   widget.bind(E.READY, () => onReady(state.gen));
-  widget.bind(E.PLAY, () => { clearTimeout(playTimer); state.playing = true; refreshNow(); });
+  widget.bind(E.PLAY, () => { state.playing = true; refreshNow(); });
   widget.bind(E.PAUSE, () => { state.playing = false; renderPlayer(); });
   widget.bind(E.FINISH, () => {
     state.playing = false; renderPlayer();
@@ -442,7 +444,7 @@ function loadWidget(link) {
     if (state.shuffle || (state.repeat && last)) goto(nextIndex());
   });
   widget.bind(E.ERROR, () => fail('SoundCloud не смог проиграть этот трек'));
-  widget.bind(E.PLAY_PROGRESS, e => { state.pos = e.currentPosition || 0; renderProgress(); });
+  widget.bind(E.PLAY_PROGRESS, e => { state.pos = e.currentPosition || 0; if (state.pos > 800) clearTimeout(playTimer); renderProgress(); });
 }
 
 function onReady(gen) {
@@ -455,16 +457,18 @@ function onReady(gen) {
   setTimeout(pullList, 7000);
 }
 
-// на телефоне звук часто нельзя включить без касания внутри плеера: тогда подсказываем
+// на телефоне звук часто нельзя включить без касания внутри плеера: виджет присылает PLAY и тут же встаёт на паузу.
+// Поэтому смотрим не на событие, а на то, поехала ли позиция: если нет, показываем виджет и подсказку.
 function awaitPlay() {
   clearTimeout(playTimer);
+  state.pos = 0;
   playTimer = setTimeout(() => {
-    if (state.playing) return;
+    if (state.pos > 800) return;
     state.hinted = true;
     $('#wbox').classList.add('hint');
-    toast('Телефон не дал включить звук сам. Нажми play в плеере SoundCloud', 8000);
+    toast('Звук не включился сам. Нажми play в плеере SoundCloud', 8000);
     openSheet();
-  }, 5000);
+  }, 7000);
 }
 
 function pullList() {

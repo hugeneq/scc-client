@@ -21,12 +21,14 @@ window.SC = { Widget: (function () {
   function W() {
     const h = {}; let idx = 0, playing = false, pos = 0, timer = 0;
     const sounds = Array.from({ length: 60 }, (_, i) => i < 40
-      ? { id: 1000 + i, title: 'Трек номер ' + (i + 1) + ' с довольно длинным названием для проверки обрезки', duration: 180000 + i * 1000, user: { username: 'Исполнитель ' + (i % 5) }, artwork_url: null, permalink_url: 'https://soundcloud.com/a/t' + i }
+      ? { id: 1000 + i, title: 'Трек номер ' + (i + 1) + ' с довольно длинным названием для проверки обрезки', duration: 180000 + i * 1000, user: { username: 'Исполнитель ' + (i % 5) }, artwork_url: 'https://i1.sndcdn.com/artworks-mock' + i + '-large.jpg', permalink_url: 'https://soundcloud.com/a/t' + i }
       : { id: 1000 + i });
     const emit = (e, d) => (h[e] || []).forEach(f => f(d));
+    let unlocked = false;
+    window.addEventListener('message', e => { if (e.data === 'unlock') { unlocked = true; api.play(); } });
     const api = {
       bind(e, f) { (h[e] = h[e] || []).push(f); },
-      play() { if (playing) return; playing = true; emit('play'); clearInterval(timer); timer = setInterval(() => { pos += 250; emit('playProgress', { currentPosition: pos, relativePosition: pos / 180000 }); }, 250); },
+      play() { if (window.__BLOCK && !unlocked) { emit('play'); setTimeout(() => emit('pause'), 80); return; } if (playing) return; playing = true; emit('play'); clearInterval(timer); timer = setInterval(() => { pos += 250; emit('playProgress', { currentPosition: pos, relativePosition: pos / 180000 }); }, 250); },
       pause() { playing = false; clearInterval(timer); emit('pause'); },
       toggle() { playing ? api.pause() : api.play(); },
       skip(i) { idx = i; pos = 0; if (playing) setTimeout(() => emit('play'), 50); },
@@ -44,7 +46,8 @@ window.SC = { Widget: (function () {
 })() };`;
 
 async function installMock(ctx) {
-  await ctx.route('https://w.soundcloud.com/player/**', r => r.fulfill({ contentType: 'text/html', body: '<body style="margin:0;background:#1d1d1d;color:#bbb;font:14px sans-serif;padding:14px">Заглушка плеера SoundCloud<br><button class="playButton" title="Play">play</button></body>' }));
+  await ctx.route('https://w.soundcloud.com/player/**', r => r.fulfill({ contentType: 'text/html', body: '<body style="margin:0;background:#1d1d1d;color:#bbb;font:14px sans-serif;padding:14px">Заглушка плеера SoundCloud<br><button class="playButton" title="Play" onclick="parent.postMessage(\'unlock\',\'*\')">play</button></body>' }));
+  await ctx.route('https://i1.sndcdn.com/**', r => r.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="500" height="500"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff7a59"/><stop offset="1" stop-color="#3a2bd6"/></linearGradient></defs><rect width="500" height="500" fill="url(#g)"/><circle cx="250" cy="250" r="120" fill="#fff" fill-opacity=".35"/></svg>' }));
   await ctx.route('https://w.soundcloud.com/player/api.js', r => r.fulfill({ contentType: 'text/javascript', body: MOCK_API }));
   await ctx.route('https://soundcloud.com/oembed**', r => {
     const u = decodeURIComponent(new URL(r.request().url()).searchParams.get('url') || '');
@@ -59,7 +62,7 @@ async function installMock(ctx) {
 const summary = [];
 
 async function run(name, launcher, deviceName, link, o = {}) {
-  const res = { name, device: deviceName, link: link.replace(/^(https:\/\/[^/]+\/[^/]+).*/, '$1/…'), checks: [], notes: [], errors: [], failed: [], critical: !!o.critical };
+  const res = { name, device: deviceName, link: link.replace(/^(https:\/\/[^/]+\/[^/]+).*/, '$1/…'), checks: [], notes: [], errors: [], failed: [], http: [], critical: !!o.critical };
   const check = (what, ok, detail = '') => { res.checks.push({ what, ok: !!ok, detail: String(detail) }); log(ok ? 'ok  ' : 'FAIL', name, '-', what, detail); return ok; };
   const note = t => { res.notes.push(t); log('note', name, '-', t); };
   summary.push(res);
@@ -77,10 +80,11 @@ async function run(name, launcher, deviceName, link, o = {}) {
     }
     res.browser = browser.version();
     const ctx = await browser.newContext({ ...devices[deviceName], locale: 'ru-RU', timezoneId: 'Europe/Moscow' });
-    if (MOCK) await installMock(ctx);
+    if (MOCK) { await installMock(ctx); if (process.env.BLOCK === '1') await ctx.addInitScript(() => { window.__BLOCK = true; }); }
     const page = await ctx.newPage();
     page.on('console', m => { if (m.type() === 'error') res.errors.push('console: ' + m.text().slice(0, 220)); });
     page.on('pageerror', e => res.errors.push('pageerror: ' + String(e).slice(0, 220)));
+    page.on('response', r => { if (r.status() >= 400) res.http.push(r.status() + ' ' + r.url().slice(0, 110)); });
     page.on('requestfailed', r => { const u = r.url(); if (/soundcloud|sndcdn/.test(u)) res.failed.push(u.slice(0, 110) + ' ' + ((r.failure() || {}).errorText || '')); });
     const shot = async tag => { try { await page.screenshot({ path: `${OUT}/${name}-${tag}.png` }); } catch (e) { note('снимок ' + tag + ' не вышел: ' + String(e).split('\n')[0]); } };
     const get = fn => page.evaluate(fn);
@@ -98,6 +102,7 @@ async function run(name, launcher, deviceName, link, o = {}) {
       await page.tap('#form button[type=submit]');
       await page.waitForSelector('#toast.show', { timeout: 3000 }).then(() => check('неверная ссылка → подсказка', true), () => check('неверная ссылка → подсказка', false));
       await page.fill('#link', '');
+      await page.waitForSelector('#toast.show', { state: 'detached', timeout: 8000 }).catch(() => {});
     }
 
     // обычный сценарий: вставил ссылку, нажал «Слушать»
@@ -127,11 +132,17 @@ async function run(name, launcher, deviceName, link, o = {}) {
       await shot('03-hint');
       const sheetOpen = await get(() => document.querySelector('#sheet').classList.contains('open'));
       check('при блокировке звука открылась шторка с виджетом и подсказкой', sheetOpen);
+      await sleep(1500);
+      await shot('03b-hint-widget');
       const frame = page.frameLocator('#sc');
+      const btn = frame.locator('.playButton, button[title="Play"], a[title="Play"]').first();
       try {
-        await frame.locator('.playButton, button[title="Play"]').first().tap({ timeout: 15000 });
+        await btn.tap({ timeout: 15000 });
       } catch (e) {
-        try { await frame.locator('.playButton, button[title="Play"]').first().click({ timeout: 8000 }); } catch (e2) { note('кнопку play в виджете не нашёл: ' + String(e2).split('\n')[0]); }
+        try { await btn.click({ timeout: 8000 }); } catch (e2) {
+          note('кнопку play в виджете не нашёл: ' + String(e2).split('\n')[0]);
+          try { note('вид виджета: ' + (await frame.locator('body').innerHTML({ timeout: 4000 })).replace(/\s+/g, ' ').slice(0, 500)); } catch { /* нет доступа */ }
+        }
       }
       playing = await playingNow();
       check('после нажатия play в виджете звук пошёл', playing || !o.critical, playing ? 'ок' : 'нет');
@@ -144,7 +155,7 @@ async function run(name, launcher, deviceName, link, o = {}) {
     await noOverflow('список');
     if (playing) {
       check('миниплеер появился', await page.locator('#mini').isVisible());
-      await page.tap('#mart'); await sleep(450);
+      await page.tap('#mart'); await sleep(2200);
       await shot('04-player');
       check('экран плеера открывается', await get(() => document.querySelector('#sheet').classList.contains('open')));
       res.nowTitle = await get(() => document.querySelector('#stitle').textContent);
@@ -230,11 +241,11 @@ const chromeOpts = MOCK ? {} : { channel: 'chrome', args: [] };
 // 1) Android: Chrome, ссылка пользователя; 2) та же страница с длинной ссылкой; 3) iPhone: Safari (WebKit)
 const only = process.env.ONLY || '';
 const want = n => !only || only.split(',').includes(n);
-if (want('android')) await run('android', chromium, 'Pixel 7', LINK, { launch: chromeOpts, critical: true, bad: true });
+if (want('android')) await run('android', chromium, 'Pixel 7', LINK, { launch: chromeOpts, critical: true, bad: true, playWait: 20000 });
 if (LINK !== LONG && want('android-long')) await run('android-long', chromium, 'Pixel 7', LONG, { launch: chromeOpts, critical: false, fillWait: 8000 });
 if (want('iphone')) await run('iphone', webkit, 'iPhone 14', LINK, { critical: false, playWait: 20000, fillWait: 10000 });
 
-const out = summary.map(r => ({ ...r, errors: r.errors.slice(0, 12), failed: r.failed.slice(0, 12) }));
+const out = summary.map(r => ({ ...r, errors: r.errors.slice(0, 12), failed: r.failed.slice(0, 12), http: [...new Set(r.http)].slice(0, 12) }));
 fs.writeFileSync(`${OUT}/summary.json`, JSON.stringify(out, null, 2));
 console.log('\n===== ИТОГ =====');
 for (const r of out) {
@@ -244,6 +255,7 @@ for (const r of out) {
   for (const n of r.notes) console.log('   •', n);
   for (const e of r.errors.slice(0, 5)) console.log('   !', e);
   for (const f of r.failed.slice(0, 5)) console.log('   ⨯ запрос:', f);
+  for (const f of r.http.slice(0, 6)) console.log('   ⚠ ответ:', f);
 }
 const critical = out.filter(r => r.critical).flatMap(r => r.checks.filter(c => !c.ok));
 process.exit(critical.length ? 1 : 0);
