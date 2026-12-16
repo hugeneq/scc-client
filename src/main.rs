@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod cover;
+mod dwm;
 mod player;
 mod recent;
 mod settings;
@@ -51,18 +52,18 @@ impl Track {
 
 #[derive(Default)]
 struct State {
-    shown: Vec<Track>,                // что сейчас в списке
-    queue: Vec<Track>,                // что играем по очереди
-    pos: usize,                       // место в очереди
-    started: bool,                    // выбирали ли уже трек
-    current_ms: u64,                  // длина текущего трека
-    epoch: u64,                       // номер списка, чтобы не клеить чужие обложки
+    shown: Vec<Track>, // что сейчас в списке
+    queue: Vec<Track>, // что играем по очереди
+    pos: usize,        // место в очереди
+    started: bool,     // выбирали ли уже трек
+    current_ms: u64,   // длина текущего трека
+    epoch: u64,        // номер списка, чтобы не клеить чужие обложки
     covers: Option<Sender<CoverJob>>,
-    link: Option<LinkList>, // последняя открытая ссылка
-    showing_link: bool,     // на экране именно она
-    on_widget: bool,        // играет виджет, а не плеер Windows
+    link: Option<LinkList>,    // последняя открытая ссылка
+    showing_link: bool,        // на экране именно она
+    on_widget: bool,           // играет виджет, а не плеер Windows
     recent: Vec<recent::Item>, // недавние ссылки для главной
-    recent_epoch: u64,      // номер показа карточек, чтобы не клеить чужие обложки
+    recent_epoch: u64,         // номер показа карточек, чтобы не клеить чужие обложки
 }
 
 struct LinkList {
@@ -82,7 +83,7 @@ struct FillJob {
 
 struct CoverJob {
     epoch: u64,
-    hero: bool, // первая картинка идёт ещё и в шапку
+    hero: bool,                  // первая картинка идёт ещё и в шапку
     items: Vec<(usize, String)>, // (строка списка, ссылка)
 }
 
@@ -177,6 +178,16 @@ impl Deck {
             app.set_loading(false);
             app.set_status(error.into());
         }
+        // если плеер так и не загрузился (запрос к SoundCloud завис), скажем об этом, а не будем молчать
+        let (ui, widget) = (app.as_weak(), self.widget.clone());
+        slint::Timer::single_shot(std::time::Duration::from_secs(15), move || {
+            if let Some(app) = ui.upgrade() {
+                if app.get_loading() && !widget.is_ready() {
+                    app.set_loading(false);
+                    app.set_status("Плеер SoundCloud не загрузился за 15 секунд. Проверь VPN и попробуй ещё раз".into());
+                }
+            }
+        });
     }
 
     // сообщения со страницы виджета
@@ -194,7 +205,11 @@ impl Deck {
                 let len = message["len"].as_u64().unwrap_or(0);
                 self.state.lock().unwrap().current_ms = len;
                 app.set_playing(true);
-                app.set_progress(if len > 0 { pos as f32 / len as f32 } else { 0.0 });
+                app.set_progress(if len > 0 {
+                    pos as f32 / len as f32
+                } else {
+                    0.0
+                });
                 app.set_elapsed(clock(pos).into());
                 app.set_total(clock(len).into());
             }
@@ -278,7 +293,9 @@ impl Deck {
         };
         if app.get_now_id().as_str() != track.id() || app.get_now_title().as_str() != track.title {
             show_now(app, &track);
-            let _ = self.loads.send((track, self.generation.load(Ordering::SeqCst)));
+            let _ = self
+                .loads
+                .send((track, self.generation.load(Ordering::SeqCst)));
         }
         app.set_status("".into());
         app.set_loading(false);
@@ -337,7 +354,11 @@ fn show_recent(app: &App, web: &web::Web, state: &Arc<Mutex<State>>) {
             if state.lock().unwrap().recent_epoch != epoch {
                 return;
             }
-            let Some(pixels) = web.cover(&url, false).ok().and_then(|b| cover::decode(&b, 232)) else {
+            let Some(pixels) = web
+                .cover(&url, false)
+                .ok()
+                .and_then(|b| cover::decode(&b, 232))
+            else {
                 continue;
             };
             let state = state.clone();
@@ -368,7 +389,10 @@ fn widget_track(index: usize, sound: &Value, old: Option<&Track>) -> Track {
         artist: text("artist", old.map(|t| &t.artist)),
         art: text("art", old.map(|t| &t.art)),
         link: text("url", old.map(|t| &t.link)),
-        ms: sound["ms"].as_u64().filter(|ms| *ms > 0).unwrap_or(old.map_or(0, |t| t.ms)),
+        ms: sound["ms"]
+            .as_u64()
+            .filter(|ms| *ms > 0)
+            .unwrap_or(old.map_or(0, |t| t.ms)),
     }
 }
 
@@ -412,7 +436,12 @@ fn render_link(app: &App, state: &Arc<Mutex<State>>) {
         let Some(link) = &state.link else {
             return;
         };
-        (link.kicker.clone(), link.title.clone(), link.url.clone(), link.tracks.clone())
+        (
+            link.kicker.clone(),
+            link.title.clone(),
+            link.url.clone(),
+            link.tracks.clone(),
+        )
     };
     app.set_kicker(kicker.into());
     app.set_heading(title.into());
@@ -422,7 +451,13 @@ fn render_link(app: &App, state: &Arc<Mutex<State>>) {
 }
 
 // название, которое узнали отдельно, для одной строки
-fn apply_filled(app: &App, state: &Arc<Mutex<State>>, number: u64, index: usize, found: web::Embed) {
+fn apply_filled(
+    app: &App,
+    state: &Arc<Mutex<State>>,
+    number: u64,
+    index: usize,
+    found: web::Embed,
+) {
     let mut state = state.lock().unwrap();
     let Some(link) = state.link.as_mut().filter(|l| l.number == number) else {
         return;
@@ -473,7 +508,8 @@ fn fill_worker(jobs: Receiver<FillJob>, web: web::Web, ui: Weak<App>, state: Arc
                 continue;
             };
             let state = state.clone();
-            let _ = ui.upgrade_in_event_loop(move |app| apply_filled(&app, &state, number, index, found));
+            let _ = ui
+                .upgrade_in_event_loop(move |app| apply_filled(&app, &state, number, index, found));
         }
     }
 }
@@ -514,7 +550,11 @@ fn set_rows(app: &App, state: &Arc<Mutex<State>>, tracks: Vec<Track>) {
             id: t.id().into(),
             title: shown_title(i, t).into(),
             sub: t.artist.as_str().into(),
-            time: if t.ms > 0 { clock(t.ms).into() } else { "".into() },
+            time: if t.ms > 0 {
+                clock(t.ms).into()
+            } else {
+                "".into()
+            },
             cover: Image::default(),
             has_cover: false,
         })
@@ -562,7 +602,10 @@ fn cover_worker(jobs: Receiver<CoverJob>, web: web::Web, ui: Weak<App>, state: A
             continue;
         }
         if let Some((_, url)) = job.items.first().filter(|_| job.hero) {
-            let hero = web.cover(url, true).ok().and_then(|b| cover::decode(&b, 296));
+            let hero = web
+                .cover(url, true)
+                .ok()
+                .and_then(|b| cover::decode(&b, 296));
             if let Some(pixels) = hero {
                 let state = state.clone();
                 let _ = ui.upgrade_in_event_loop(move |app| {
@@ -580,7 +623,11 @@ fn cover_worker(jobs: Receiver<CoverJob>, web: web::Web, ui: Weak<App>, state: A
             if stale() {
                 break;
             }
-            let Some(pixels) = web.cover(url, false).ok().and_then(|b| cover::decode(&b, 96)) else {
+            let Some(pixels) = web
+                .cover(url, false)
+                .ok()
+                .and_then(|b| cover::decode(&b, 96))
+            else {
                 continue;
             };
             let (state, index) = (state.clone(), *index);
@@ -699,7 +746,11 @@ fn load_worker(
             continue;
         }
         if !track.art.is_empty() {
-            if let Some(pixels) = web.cover(&track.art, false).ok().and_then(|b| cover::decode(&b, 112)) {
+            if let Some(pixels) = web
+                .cover(&track.art, false)
+                .ok()
+                .and_then(|b| cover::decode(&b, 112))
+            {
                 let generation = generation.clone();
                 let _ = ui.upgrade_in_event_loop(move |app| {
                     if generation.load(Ordering::SeqCst) == number {
@@ -723,7 +774,11 @@ fn on_player_event(app: &App, state: &Arc<Mutex<State>>, event: player::Event) {
             let known = state.lock().unwrap().current_ms;
             let len = if len > 0 { len } else { known };
             app.set_playing(playing);
-            app.set_progress(if len > 0 { pos as f32 / len as f32 } else { 0.0 });
+            app.set_progress(if len > 0 {
+                pos as f32 / len as f32
+            } else {
+                0.0
+            });
             app.set_elapsed(clock(pos).into());
             app.set_total(clock(len).into());
         }
@@ -740,6 +795,7 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     settings::forget_keys();
     app.invoke_apply_theme(settings::load_theme());
+    app.set_animations(true);
     let web = web::Web::new();
     let state = Arc::new(Mutex::new(State::default()));
     let generation = Arc::new(AtomicU64::new(0));
@@ -790,7 +846,8 @@ fn main() -> Result<(), slint::PlatformError> {
     };
 
     {
-        let (ui, state, views, browse) = (app.as_weak(), state.clone(), views.clone(), browse.clone());
+        let (ui, state, views, browse) =
+            (app.as_weak(), state.clone(), views.clone(), browse.clone());
         app.on_section_changed(move |section| {
             let Some(app) = ui.upgrade() else {
                 return;
@@ -843,6 +900,23 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
     {
+        // «Вперемешку»: перемешивание включается в интерфейсе, здесь выбираем случайный трек для старта
+        let (ui, deck) = (app.as_weak(), deck.clone());
+        app.on_play_shuffled(move || {
+            let Some(app) = ui.upgrade() else {
+                return;
+            };
+            let len = deck.state.lock().unwrap().shown.len();
+            if len == 0 {
+                return;
+            }
+            let nanos = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| d.subsec_nanos() as usize);
+            deck.start_from_list(&app, nanos % len);
+        });
+    }
+    {
         let (ui, deck) = (app.as_weak(), deck.clone());
         app.on_toggle(move || {
             let Some(app) = ui.upgrade() else {
@@ -864,7 +938,11 @@ fn main() -> Result<(), slint::PlatformError> {
         let (ui, deck) = (app.as_weak(), deck.clone());
         app.on_next(move || {
             if let Some(app) = ui.upgrade() {
-                let index = next_index(&deck.state.lock().unwrap(), app.get_shuffle(), app.get_repeat());
+                let index = next_index(
+                    &deck.state.lock().unwrap(),
+                    app.get_shuffle(),
+                    app.get_repeat(),
+                );
                 if let Some(index) = index {
                     deck.start(&app, index);
                 }
@@ -903,7 +981,15 @@ fn main() -> Result<(), slint::PlatformError> {
             let _ = player.send(player::Cmd::Volume(volume));
         });
     }
-    app.on_theme_picked(settings::save_theme);
+    {
+        let ui = app.as_weak();
+        app.on_theme_picked(move |theme| {
+            settings::save_theme(theme);
+            if let Some(app) = ui.upgrade() {
+                dwm::style(&app);
+            }
+        });
+    }
     {
         let (ui, deck, web) = (app.as_weak(), deck.clone(), web.clone());
         app.on_link_ready(move |url, title, author, art| {
@@ -931,7 +1017,12 @@ fn main() -> Result<(), slint::PlatformError> {
     {
         let (ui, state) = (app.as_weak(), state.clone());
         app.on_open_recent(move |index| {
-            let url = state.lock().unwrap().recent.get(index as usize).map(|i| i.url.clone());
+            let url = state
+                .lock()
+                .unwrap()
+                .recent
+                .get(index as usize)
+                .map(|i| i.url.clone());
             if let (Some(app), Some(url)) = (ui.upgrade(), url) {
                 app.invoke_search(url.into());
             }
@@ -942,7 +1033,11 @@ fn main() -> Result<(), slint::PlatformError> {
         let log = std::env::var_os("SC_LOG"); // для проверки на сборочном сервере
         app.on_widget_message(move |body| {
             if let Some(path) = &log {
-                if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+                if let Ok(mut file) = std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(path)
+                {
                     let _ = writeln!(file, "{body}");
                 }
             }
@@ -968,9 +1063,21 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
     // sc-client.exe <ссылка> сразу открывает её
-    if let Some(link) = std::env::args().nth(1).filter(|a| a.contains("soundcloud.com/")) {
+    if let Some(link) = std::env::args()
+        .nth(1)
+        .filter(|a| a.contains("soundcloud.com/"))
+    {
         app.invoke_search(link.into());
     }
 
+    // заголовок окна красим после показа окна, и ещё раз чуть позже на случай, если система не успела
+    app.show()?;
+    dwm::style(&app);
+    let ui = app.as_weak();
+    slint::Timer::single_shot(std::time::Duration::from_millis(300), move || {
+        if let Some(app) = ui.upgrade() {
+            dwm::style(&app);
+        }
+    });
     app.run()
 }

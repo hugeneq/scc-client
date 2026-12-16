@@ -55,12 +55,48 @@ fn scene(app: &App, number: usize) {
 
 fn base_scene(app: &App, number: usize) {
     let demo = [
-        ("Ночной маршрут", "Полярный свет", "3:12", [61, 40, 120], [240, 120, 90]),
-        ("Тёплый асфальт", "Марта Левина", "2:48", [20, 90, 96], [240, 200, 90]),
-        ("Окна напротив", "Тихий двор", "4:05", [120, 40, 60], [250, 170, 120]),
-        ("Последний трамвай", "Северный порт", "3:36", [30, 50, 100], [110, 190, 220]),
-        ("Без сигнала", "Лев и компания", "2:57", [70, 80, 40], [220, 220, 130]),
-        ("Длинное название трека, которое не помещается в строку целиком и обрезается", "Артист", "5:21", [90, 50, 30], [230, 130, 60]),
+        (
+            "Ночной маршрут",
+            "Полярный свет",
+            "3:12",
+            [61, 40, 120],
+            [240, 120, 90],
+        ),
+        (
+            "Тёплый асфальт",
+            "Марта Левина",
+            "2:48",
+            [20, 90, 96],
+            [240, 200, 90],
+        ),
+        (
+            "Окна напротив",
+            "Тихий двор",
+            "4:05",
+            [120, 40, 60],
+            [250, 170, 120],
+        ),
+        (
+            "Последний трамвай",
+            "Северный порт",
+            "3:36",
+            [30, 50, 100],
+            [110, 190, 220],
+        ),
+        (
+            "Без сигнала",
+            "Лев и компания",
+            "2:57",
+            [70, 80, 40],
+            [220, 220, 130],
+        ),
+        (
+            "Длинное название трека, которое не помещается в строку целиком и обрезается",
+            "Артист",
+            "5:21",
+            [90, 50, 30],
+            [230, 130, 60],
+        ),
     ];
     match number {
         0 => {
@@ -169,7 +205,11 @@ fn base_scene(app: &App, number: usize) {
 fn save(app: &App, path: &Path) {
     match app.window().take_snapshot() {
         Ok(shot) => {
-            let rgb: Vec<u8> = shot.as_slice().iter().flat_map(|p| [p.r, p.g, p.b]).collect();
+            let rgb: Vec<u8> = shot
+                .as_slice()
+                .iter()
+                .flat_map(|p| [p.r, p.g, p.b])
+                .collect();
             let color = image::ExtendedColorType::Rgb8;
             if let Err(e) = image::save_buffer(path, &rgb, shot.width(), shot.height(), color) {
                 eprintln!("не записался снимок: {e}");
@@ -187,20 +227,24 @@ pub fn run(app: &App, dir: PathBuf) -> Result<(), slint::PlatformError> {
     let ui = app.as_weak();
     let timer = slint::Timer::default();
     let mut current = 0;
-    timer.start(TimerMode::Repeated, Duration::from_millis(1500), move || {
-        let Some(app) = ui.upgrade() else {
-            return;
-        };
-        if current >= SCENES.len() {
-            return;
-        }
-        save(&app, &dir.join(format!("{}.png", SCENES[current])));
-        current += 1;
-        if current == SCENES.len() {
-            let _ = slint::quit_event_loop();
-        } else {
-            scene(&app, current);
-        }
-    });
+    timer.start(
+        TimerMode::Repeated,
+        Duration::from_millis(1500),
+        move || {
+            let Some(app) = ui.upgrade() else {
+                return;
+            };
+            if current >= SCENES.len() {
+                return;
+            }
+            save(&app, &dir.join(format!("{}.png", SCENES[current])));
+            current += 1;
+            if current == SCENES.len() {
+                let _ = slint::quit_event_loop();
+            } else {
+                scene(&app, current);
+            }
+        },
+    );
     app.run()
 }

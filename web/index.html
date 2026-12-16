@@ -21,7 +21,7 @@
 [data-theme="3"] { --bg:#08100b; --panel:#0d1a12; --raised:#15261b; --hover:#1d3626; --text:#eff9f2; --muted:#9fbfa9; --faint:#648570; --accent:#1fbf6b; --accent-hover:#2ed17b; --accent-text:#6fe3a4; --on-accent:#06140b; --side:#0c2415; --wash:#14633a; --player:#0a140e; --toast:#1b3a28; --vinyl:#11281a; }
 [data-theme="4"] { --bg:#12080e; --panel:#1d0e17; --raised:#2d1623; --hover:#3d1e30; --text:#fcf1f6; --muted:#c29fb1; --faint:#876478; --accent:#f0409b; --accent-hover:#f85aaf; --accent-text:#ff8fc6; --on-accent:#ffffff; --side:#2a0f1f; --wash:#66194a; --player:#15090f; --toast:#3d1b2f; --vinyl:#2c1224; }
 [data-theme="5"] { --bg:#0c0c0d; --panel:#141416; --raised:#1f1f23; --hover:#2a2a30; --text:#f5f5f7; --muted:#a1a1aa; --faint:#6b6b74; --accent:#ffd530; --accent-hover:#ffdf5c; --accent-text:#ffd530; --on-accent:#141416; --side:#17171a; --wash:#2e2a18; --player:#101012; --toast:#2a2a30; --vinyl:#1c1c20; }
-[data-theme="6"] { --bg:#000000; --panel:#0a0a0a; --raised:#181818; --hover:#242424; --text:#ffffff; --muted:#a3a3a3; --faint:#6e6e6e; --accent:#ffffff; --accent-hover:#e6e6e6; --accent-text:#cfcfcf; --on-accent:#000000; --side:#121212; --wash:#262626; --player:#050505; --toast:#262626; --vinyl:#141414; }
+[data-theme="6"] { --bg:#08080a; --panel:#0f0f11; --raised:#1a1a1d; --hover:#26262a; --text:#f4f4f6; --muted:#a6a6ad; --faint:#6f6f77; --accent:#f4f4f6; --accent-hover:#dcdce0; --accent-text:#d6d6dc; --on-accent:#0a0a0b; --side:#131316; --wash:#2b2b30; --player:#09090b; --toast:#2a2a2f; --vinyl:#17171a; }
 [data-theme="7"] { --bg:#f1eff7; --panel:#fbfaff; --raised:#ebe7f6; --hover:#ddd7ef; --text:#17131f; --muted:#615a78; --faint:#948daa; --accent:#6c47ff; --accent-hover:#5b38ee; --accent-text:#5b3bdd; --on-accent:#ffffff; --side:#ffffff; --wash:#e1d8ff; --player:#ffffff; --toast:#e3ddf3; --vinyl:#e5dff6; --line:#00000016; --veil:#0000000b; --track:#00000022; color-scheme: light; }
 :root, [data-theme] { --soft: color-mix(in srgb, var(--accent) 16%, transparent); }
 
@@ -228,6 +228,7 @@ button.art { overflow: hidden; padding: 0; }
       </div>
       <div class="acts">
         <button class="btn main sm" id="playall"><svg class="i f"><use href="#i-play"/></svg>Слушать</button>
+        <button class="btn ghost sm" id="shuffleall"><svg class="i"><use href="#i-shuffle"/></svg>Вперемешку</button>
         <a class="btn ghost sm" id="hopen" target="_blank" rel="noopener" href="#"><svg class="i"><use href="#i-open"/></svg>На SoundCloud</a>
       </div>
       <p class="status" id="status" hidden></p>
@@ -287,7 +288,7 @@ button.art { overflow: hidden; padding: 0; }
 'use strict';
 const $ = (s, r = document) => r.querySelector(s);
 const OEMBED = 'https://soundcloud.com/oembed?format=json&url=';
-const THEMES = ['Фиолетовая', 'Красная', 'Синяя', 'Зелёная', 'Розовая', 'Тёмная', 'Чёрно-белая', 'Светлая'];
+const THEMES = ['Ультрафиолет', 'Алый', 'Океан', 'Мята', 'Сакура', 'Графит', 'Моно', 'Облако'];
 const COLORS = ['#0c0913', '#0f0809', '#080c14', '#08100b', '#12080e', '#0c0c0d', '#000000', '#f1eff7'];
 
 const store = {
@@ -715,7 +716,13 @@ $('#paste').addEventListener('click', async () => {
     if (text) { $('#link').value = text; openLink(text); } else toast('В буфере пусто. Скопируй ссылку в приложении SoundCloud');
   } catch { toast('Не удалось прочитать буфер. Вставь ссылку в поле вручную'); $('#link').focus(); }
 });
-$('#playall').addEventListener('click', () => goto(0));
+const setShuffle = on => { state.shuffle = on; store.set('sc-shuffle', on); renderPlayer(); };
+$('#playall').addEventListener('click', () => { setShuffle(false); goto(0); });
+$('#shuffleall').addEventListener('click', () => {
+  setShuffle(true);
+  const n = state.sounds.length;
+  if (n) goto(Math.floor(Math.random() * n));
+});
 $('#mplay').addEventListener('click', toggle);
 $('#splay').addEventListener('click', toggle);
 $('#mnext').addEventListener('click', () => goto(nextIndex()));

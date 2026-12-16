@@ -1,6 +1,6 @@
 [package]
 name = "sc-client"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
 build = "build.rs"
 
@@ -13,13 +13,17 @@ serde_json = "1"
 wry = "0.58"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 # звук играет встроенный плеер Windows, свои декодеры не тащим
-windows = { version = "0.58", features = ["Foundation", "Media_Core", "Media_Playback", "Storage", "Storage_Streams"] }
+windows = { version = "0.58", features = ["Foundation", "Media_Core", "Media_Playback", "Storage", "Storage_Streams", "Win32_Foundation", "Win32_Graphics_Dwm", "Win32_UI_WindowsAndMessaging"] }
+# нужен, чтобы достать окно Windows (HWND) у Slint и покрасить его заголовок
+raw-window-handle = "0.6"
 
 [features]
 snapshot = [] # снимки интерфейса на сборочном сервере
 
 [build-dependencies]
 slint-build = "1.8"
+# значок и сведения о программе вшиваются в exe
+winresource = "0.1"
 
 [profile.release]
 opt-level = "s"

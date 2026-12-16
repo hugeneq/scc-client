@@ -4,7 +4,10 @@ use reqwest::Url;
 use serde_json::Value;
 
 fn net(e: reqwest::Error) -> String {
-    format!("Сеть: {}. Если SoundCloud заблокирован, включи VPN", e.without_url())
+    format!(
+        "Сеть: {}. Если SoundCloud заблокирован, включи VPN",
+        e.without_url()
+    )
 }
 
 pub struct Embed {
@@ -34,7 +37,13 @@ impl Web {
             url.to_string()
         };
         let url = Url::parse(&url).map_err(|e| format!("Кривая ссылка: {e}"))?;
-        let res = self.http.get(url).send().map_err(net)?.error_for_status().map_err(net)?;
+        let res = self
+            .http
+            .get(url)
+            .send()
+            .map_err(net)?
+            .error_for_status()
+            .map_err(net)?;
         Ok(res.bytes().map_err(net)?.to_vec())
     }
 
@@ -51,7 +60,10 @@ impl Web {
                 link = res.url().to_string();
             }
         }
-        link.split(['?', '#']).next().unwrap_or_default().to_string()
+        link.split(['?', '#'])
+            .next()
+            .unwrap_or_default()
+            .to_string()
     }
 
     // открытый oEmbed: название, автор и обложка без всяких ключей
@@ -64,7 +76,10 @@ impl Web {
         let v: Value = response.json().ok()?;
         let author = v["author_name"].as_str().unwrap_or("").to_string();
         let title = v["title"].as_str()?;
-        let title = title.strip_suffix(&format!(" by {author}")).unwrap_or(title).to_string();
+        let title = title
+            .strip_suffix(&format!(" by {author}"))
+            .unwrap_or(title)
+            .to_string();
         let art = v["thumbnail_url"].as_str().unwrap_or("").to_string();
         Some(Embed { title, author, art })
     }

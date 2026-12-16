@@ -31,7 +31,11 @@ impl Widget {
     pub fn load(&self, app: &App, link: &str, volume: f32) -> Result<(), String> {
         let create = {
             let mut inner = self.0.borrow_mut();
-            inner.pending = Some(format!("player.load({}, {volume})", serde_json::json!(link)));
+            inner.pending = Some(format!(
+                "player.load({}, {volume}, {})",
+                serde_json::json!(link),
+                app.get_shuffle()
+            ));
             let create = inner.view.is_none() && !inner.building;
             inner.building |= create;
             create
@@ -47,6 +51,10 @@ impl Widget {
         }
         self.flush();
         Ok(())
+    }
+
+    pub fn is_ready(&self) -> bool {
+        self.0.borrow().ready
     }
 
     pub fn booted(&self) {

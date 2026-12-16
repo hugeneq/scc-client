@@ -129,7 +129,9 @@ fn run(rx: Receiver<Cmd>, on_event: &dyn Fn(Event)) -> windows::core::Result<()>
         }
         if failed.swap(false, Ordering::SeqCst) {
             loaded = false;
-            on_event(Event::Failed("Windows не смогла открыть этот трек".to_string()));
+            on_event(Event::Failed(
+                "Windows не смогла открыть этот трек".to_string(),
+            ));
             continue;
         }
         if let Ok(event) = progress(&player) {

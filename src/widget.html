@@ -13,7 +13,7 @@ const failed = () => send({type: 'error', text: 'SoundCloud не открыва�
 // всё управление идёт через официальный Widget API
 const player = (() => {
   const frame = document.getElementById('frame');
-  let widget = null, volume = 70, timer = 0, last = 0;
+  let widget = null, volume = 70, timer = 0, last = 0, randomStart = false, starting = false;
 
   const info = s => s ? {
     id: s.id || 0,
@@ -31,13 +31,28 @@ const player = (() => {
     clearTimeout(timer);
     widget.setVolume(volume);
     list();
-    widget.play();
+    if (!starting) {
+      if (randomStart) {
+        // «вперемешку»: начинаем со случайного трека
+        randomStart = false;
+        starting = true;
+        widget.getSounds(sounds => {
+          const n = (sounds || []).length;
+          if (n > 1) widget.skip(Math.floor(Math.random() * n));
+          widget.play();
+          starting = false;
+        });
+      } else {
+        widget.play();
+      }
+    }
     setTimeout(list, 2500);
     setTimeout(list, 7000);
   }
 
-  function load(link, level) {
+  function load(link, level, shuffle) {
     volume = Math.round(level * 100);
+    randomStart = !!shuffle;
     clearTimeout(timer);
     timer = setTimeout(() => send({type: 'error', text: 'Виджет SoundCloud не ответил. Проверь ссылку и VPN'}), 20000);
     if (widget) {

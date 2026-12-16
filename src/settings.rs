@@ -29,7 +29,10 @@ pub fn save_theme(theme: i32) {
         return;
     };
     let _ = std::fs::create_dir_all(&dir);
-    let _ = std::fs::write(dir.join("settings.json"), json!({ "theme": theme }).to_string());
+    let _ = std::fs::write(
+        dir.join("settings.json"),
+        json!({ "theme": theme }).to_string(),
+    );
 }
 
 // ключи больше не нужны: стираем старый конфиг с секретом и временные файлы потоков

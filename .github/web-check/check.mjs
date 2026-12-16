@@ -167,6 +167,13 @@ async function run(name, launcher, deviceName, link, o = {}) {
       await page.tap('#srep'); await page.tap('#srep');
       await page.tap('#sclose'); await sleep(450);
 
+      // «Вперемешку»: включает перемешивание и сразу играет случайный трек
+      await page.tap('#shuffleall');
+      const shuffled = await page.waitForFunction(() => window.scState.shuffle === true && window.scState.playing, null, { timeout: 25000 }).then(() => true, () => false);
+      check('«Вперемешку» включает перемешивание и играет', shuffled);
+      await page.tap('#playall');
+      check('«Слушать» выключает перемешивание', await get(() => window.scState.shuffle === false));
+
       // следующий трек
       const idx0 = await get(() => window.scState.index);
       await page.tap('#mnext');
