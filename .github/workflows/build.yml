@@ -55,6 +55,30 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Copy-Item target\release\sc-client.exe .
 
+      - name: Test the installer (install, start, uninstall)
+        shell: pwsh
+        run: |
+          $setup = (Resolve-Path .\SC-Client-Setup.exe).Path
+          "Installer: {0:N1} MB" -f ((Get-Item $setup).Length / 1MB)
+          Start-Process $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/TASKS=desktopicon','/LOG=install.log' -Wait
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\SC Client'
+          $exe = Join-Path $dir 'sc-client.exe'
+          if (-not (Test-Path $exe)) { Get-Content install.log -Tail 30; throw "exe was not installed to $dir" }
+          $menu = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\SC Client.lnk'
+          $desk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'SC Client.lnk'
+          "installed to $dir"
+          "start menu shortcut: $(Test-Path $menu), desktop shortcut: $(Test-Path $desk)"
+          if (-not (Test-Path $menu)) { throw 'no start menu shortcut' }
+          $p = Start-Process $exe -PassThru
+          Start-Sleep -Seconds 6
+          if ($p.HasExited) { throw 'installed app exited right after start' }
+          "installed app is running (pid $($p.Id))"
+          Stop-Process $p -Force
+          Start-Process (Join-Path $dir 'unins000.exe') -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
+          for ($i = 0; $i -lt 30 -and (Test-Path $exe); $i++) { Start-Sleep -Seconds 1 }
+          if (Test-Path $exe) { throw 'uninstall left the exe behind' }
+          'installer ok: installs, starts, uninstalls'
+
       - name: Smoke test (starts, plays a real link, memory)
         shell: pwsh
         env:
@@ -124,10 +148,19 @@ jobs:
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "UI preview for $GITHUB_SHA"
           git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" preview
 
+      - name: Publish the installer as a release (one file, direct link)
+        if: success() && github.ref == 'refs/heads/client'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --cleanup-tag --yes || true
+          gh release create latest SC-Client-Setup.exe --target "$GITHUB_SHA" --latest \
+            --title "SC Client для Windows" \
+            --notes "Скачай SC-Client-Setup.exe и запусти: программа установится как обычная, с ярлыками и удалением через «Приложения». Сборка из коммита ${GITHUB_SHA::7}."
+
       - uses: actions/upload-artifact@v4
         with:
-          name: sc-client
-          path: |
-            SC-Client-Setup.exe
-            sc-client.exe
+          name: SC-Client-Setup
+          path: SC-Client-Setup.exe
           if-no-files-found: error
