@@ -1,0 +1,345 @@
+[
+  {
+    "name": "android",
+    "device": "Pixel 7",
+    "link": "https://soundcloud.com/forss/…",
+    "checks": [
+      {
+        "what": "главная открылась",
+        "ok": true,
+        "detail": ""
+      },
+      {
+        "what": "нет горизонтальной прокрутки: главная",
+        "ok": true,
+        "detail": "запас 0px"
+      },
+      {
+        "what": "неверная ссылка → подсказка",
+        "ok": true,
+        "detail": ""
+      },
+      {
+        "what": "появился список треков",
+        "ok": true,
+        "detail": "1.3 c"
+      },
+      {
+        "what": "треков больше одного",
+        "ok": true,
+        "detail": "11"
+      },
+      {
+        "what": "название плейлиста получено (oEmbed)",
+        "ok": true,
+        "detail": "Soulhack | SoundCloud · Forss"
+      },
+      {
+        "what": "звук пошёл сам после нажатия «Слушать»",
+        "ok": true,
+        "detail": "позиция 2014 мс"
+      },
+      {
+        "what": "нет горизонтальной прокрутки: список",
+        "ok": true,
+        "detail": "запас 0px"
+      },
+      {
+        "what": "миниплеер появился",
+        "ok": true,
+        "detail": ""
+      },
+      {
+        "what": "экран плеера открывается",
+        "ok": true,
+        "detail": ""
+      },
+      {
+        "what": "нет горизонтальной прокрутки: плеер",
+        "ok": true,
+        "detail": "запас 0px"
+      },
+      {
+        "what": "«перемешать» включается",
+        "ok": true,
+        "detail": ""
+      },
+      {
+        "what": "«перемешать» выключается",
+        "ok": true,
+        "detail": ""
+      },
+      {
+        "what": "«Вперемешку» включает перемешивание и играет",
+        "ok": true,
+        "detail": ""
+      },
+      {
+        "what": "«Слушать» выключает перемешивание",
+        "ok": true,
+        "detail": ""
+      },
+      {
+        "what": "«следующий» переключает трек",
+        "ok": true,
+        "detail": "9 → 0"
+      },
+      {
+        "what": "«предыдущий» возвращает трек",
+        "ok": true,
+        "detail": ""
+      },
+      {
+        "what": "пауза работает",
+        "ok": true,
+        "detail": ""
+      },
+      {
+        "what": "после паузы играет дальше",
+        "ok": true,
+        "detail": ""
+      },
+      {
+        "what": "перемотка двигает позицию",
+        "ok": true,
+        "detail": "было 7 c из 142"
+      },
+      {
+        "what": "названия дозаполнились (oEmbed)",
+        "ok": true,
+        "detail": "без названия 0 из 11"
+      },
+      {
+        "what": "нет горизонтальной прокрутки: настройки",
+        "ok": true,
+        "detail": "запас 0px"
+      },
+      {
+        "what": "в настройках 8 тем",
+        "ok": true,
+        "detail": ""
+      },
+      {
+        "what": "светлая тема применилась",
+        "ok": true,
+        "detail": ""
+      },
+      {
+        "what": "тема запомнилась после перезагрузки",
+        "ok": true,
+        "detail": ""
+      },
+      {
+        "what": "«Недавно слушали» сохранились",
+        "ok": true,
+        "detail": "1 шт."
+      },
+      {
+        "what": "нет горизонтальной прокрутки: главная после перезагрузки",
+        "ok": true,
+        "detail": "запас 0px"
+      },
+      {
+        "what": "на странице нет необработанных ошибок",
+        "ok": true,
+        "detail": ""
+      }
+    ],
+    "notes": [],
+    "errors": [
+      "console: Permissions policy violation: unload is not allowed in this document.",
+      "console: Permissions policy violation: encrypted-media is not allowed in this document.",
+      "console: Permissions policy violation: encrypted-media is not allowed in this document.",
+      "console: Permissions policy violation: encrypted-media is not allowed in this document.",
+      "console: Permissions policy violation: encrypted-media is not allowed in this document.",
+      "console: Permissions policy violation: encrypted-media is not allowed in this document.",
+      "console: Permissions policy violation: encrypted-media is not allowed in this document.",
+      "console: Permissions policy violation: encrypted-media is not allowed in this document.",
+      "console: Permissions policy violation: encrypted-media is not allowed in this document.",
+      "console: Permissions policy violation: encrypted-media is not allowed in this document."
+    ],
+    "failed": [],
+    "http": [],
+    "critical": true,
+    "browser": "159.0.8154.107",
+    "tracks": 11,
+    "title": "Soulhack",
+    "kicker": "SoundCloud · Forss",
+    "meta": "11 треков",
+    "autoplay": true,
+    "nowTitle": "City Ports",
+    "untitled": 0
+  },
+  {
+    "name": "iphone",
+    "device": "iPhone 14",
+    "link": "https://soundcloud.com/forss/…",
+    "checks": [
+      {
+        "what": "главная открылась",
+        "ok": true,
+        "detail": ""
+      },
+      {
+        "what": "нет горизонтальной прокрутки: главная",
+        "ok": true,
+        "detail": "запас 0px"
+      },
+      {
+        "what": "появился список треков",
+        "ok": true,
+        "detail": "1.6 c"
+      },
+      {
+        "what": "треков больше одного",
+        "ok": true,
+        "detail": "11"
+      },
+      {
+        "what": "название плейлиста получено (oEmbed)",
+        "ok": true,
+        "detail": "Soulhack | SoundCloud · Forss"
+      },
+      {
+        "what": "звук пошёл сам после нажатия «Слушать»",
+        "ok": true,
+        "detail": "не пошёл"
+      },
+      {
+        "what": "при блокировке звука открылась шторка с виджетом и подсказкой",
+        "ok": true,
+        "detail": ""
+      },
+      {
+        "what": "после нажатия play в виджете звук пошёл",
+        "ok": true,
+        "detail": "ок"
+      },
+      {
+        "what": "нет горизонтальной прокрутки: список",
+        "ok": true,
+        "detail": "запас 0px"
+      },
+      {
+        "what": "миниплеер появился",
+        "ok": true,
+        "detail": ""
+      },
+      {
+        "what": "экран плеера открывается",
+        "ok": true,
+        "detail": ""
+      },
+      {
+        "what": "нет горизонтальной прокрутки: плеер",
+        "ok": true,
+        "detail": "запас 0px"
+      },
+      {
+        "what": "«перемешать» включается",
+        "ok": true,
+        "detail": ""
+      },
+      {
+        "what": "«перемешать» выключается",
+        "ok": true,
+        "detail": ""
+      },
+      {
+        "what": "«Вперемешку» включает перемешивание и играет",
+        "ok": true,
+        "detail": ""
+      },
+      {
+        "what": "«Слушать» выключает перемешивание",
+        "ok": true,
+        "detail": ""
+      },
+      {
+        "what": "«следующий» переключает трек",
+        "ok": true,
+        "detail": "4 → 1"
+      },
+      {
+        "what": "«предыдущий» возвращает трек",
+        "ok": true,
+        "detail": ""
+      },
+      {
+        "what": "пауза работает",
+        "ok": true,
+        "detail": ""
+      },
+      {
+        "what": "после паузы играет дальше",
+        "ok": true,
+        "detail": ""
+      },
+      {
+        "what": "перемотка двигает позицию",
+        "ok": true,
+        "detail": "было 1 c из 464"
+      },
+      {
+        "what": "названия дозаполнились (oEmbed)",
+        "ok": true,
+        "detail": "без названия 0 из 11"
+      },
+      {
+        "what": "нет горизонтальной прокрутки: настройки",
+        "ok": true,
+        "detail": "запас 0px"
+      },
+      {
+        "what": "в настройках 8 тем",
+        "ok": true,
+        "detail": ""
+      },
+      {
+        "what": "светлая тема применилась",
+        "ok": true,
+        "detail": ""
+      },
+      {
+        "what": "тема запомнилась после перезагрузки",
+        "ok": true,
+        "detail": ""
+      },
+      {
+        "what": "«Недавно слушали» сохранились",
+        "ok": true,
+        "detail": "1 шт."
+      },
+      {
+        "what": "нет горизонтальной прокрутки: главная после перезагрузки",
+        "ok": true,
+        "detail": "запас 0px"
+      },
+      {
+        "what": "на странице нет необработанных ошибок",
+        "ok": false,
+        "detail": "pageerror: InvalidStateError: The object is in an invalid state."
+      }
+    ],
+    "notes": [
+      "сам звук не стартовал: нажимаю play внутри виджета, как сделал бы человек"
+    ],
+    "errors": [
+      "pageerror: InvalidStateError: The object is in an invalid state.",
+      "console: Failed to load resource: the server responded with a status of 400 (Bad Request)"
+    ],
+    "failed": [],
+    "http": [
+      "400 https://api-widget.soundcloud.com/me?client_id=gqKBMSuBw5rbN9rDRYPqKNvF17ovlObu"
+    ],
+    "critical": false,
+    "browser": "18.2",
+    "tracks": 11,
+    "title": "Soulhack",
+    "kicker": "SoundCloud · Forss",
+    "meta": "11 треков",
+    "autoplay": false,
+    "nowTitle": "City Ports",
+    "untitled": 0
+  }
+]
