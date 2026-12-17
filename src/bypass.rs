@@ -365,3 +365,116 @@ fn handle(mut client: TcpStream) -> std::io::Result<()> {
     let _ = down.join();
     Ok(())
 }
+
+fn short(e: &dyn std::error::Error) -> String {
+    let mut last = e.to_string();
+    let mut cur = e.source();
+    while let Some(s) = cur {
+        last = s.to_string();
+        cur = s.source();
+    }
+    last.chars().take(90).collect()
+}
+
+fn row(ok: bool, what: &str, detail: String) -> String {
+    format!("{}  {what}: {detail}", if ok { "OK " } else { "НЕТ" })
+}
+
+// проверка соединения шаг за шагом: показывает, на чём именно всё ломается
+pub fn diagnose() -> String {
+    let host = "w.soundcloud.com";
+    let mut out = Vec::new();
+    out.push(format!(
+        "Режим: {}",
+        if UPSTREAM.get().is_some() {
+            "свой прокси"
+        } else if port().is_some() {
+            "встроенный обход"
+        } else {
+            "напрямую (обход выключен)"
+        }
+    ));
+
+    let t = Instant::now();
+    let sys: Vec<IpAddr> = (host, 443)
+        .to_socket_addrs()
+        .map(|a| a.map(|s| s.ip()).collect())
+        .unwrap_or_default();
+    out.push(row(
+        !sys.is_empty(),
+        "DNS системы",
+        sys.first()
+            .map(|i| i.to_string())
+            .unwrap_or("не ответил".into()),
+    ));
+
+    let secure = doh(host);
+    out.push(row(
+        !secure.is_empty(),
+        "Защищённый DNS (1.1.1.1)",
+        secure
+            .first()
+            .map(|i| i.to_string())
+            .unwrap_or("не ответил".into()),
+    ));
+    let _ = t;
+
+    if let Some(ip) = secure.first().or(sys.first()) {
+        let t = Instant::now();
+        let r = TcpStream::connect_timeout(&SocketAddr::new(*ip, 443), Duration::from_secs(6));
+        out.push(row(
+            r.is_ok(),
+            &format!("Порт 443 на {ip}"),
+            match &r {
+                Ok(_) => format!("открыт за {} мс", t.elapsed().as_millis()),
+                Err(e) => short(e),
+            },
+        ));
+    }
+
+    if let Some(up) = UPSTREAM.get() {
+        let r = via_upstream(up, host, 443);
+        out.push(row(
+            r.is_ok(),
+            "Твой прокси до SoundCloud",
+            match &r {
+                Ok(_) => "соединение открыто".into(),
+                Err(e) => short(e),
+            },
+        ));
+    }
+
+    let url = format!("https://{host}/player/api.js");
+    let mut test = |name: &str, proxy: Option<String>| {
+        let mut b = reqwest::blocking::Client::builder().timeout(Duration::from_secs(12));
+        b = match proxy {
+            Some(p) => match reqwest::Proxy::all(p) {
+                Ok(p) => b.no_proxy().proxy(p),
+                Err(_) => b.no_proxy(),
+            },
+            None => b.no_proxy(),
+        };
+        let t = Instant::now();
+        let r = b.build().and_then(|c| c.get(&url).send());
+        out.push(match r {
+            Ok(resp) => row(
+                resp.status().is_success(),
+                name,
+                format!(
+                    "ответ {} за {} мс",
+                    resp.status().as_u16(),
+                    t.elapsed().as_millis()
+                ),
+            ),
+            Err(e) => row(false, name, short(&e)),
+        });
+    };
+    test("Страница плеера напрямую", None);
+    if let Some(p) = port() {
+        test(
+            "Страница плеера через прокси программы",
+            Some(format!("http://127.0.0.1:{p}")),
+        );
+    }
+    out.join("\n")
+}

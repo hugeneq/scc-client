@@ -651,6 +651,8 @@ export component App inherits Window {
     callback bypass-changed(bool);
     in-out property <string> proxy;
     callback proxy-changed(string);
+    in-out property <string> diag;
+    callback run-diag();
 
     property <bool> has-list: root.section >= 1 && root.section <= 2 && root.rows.length > 0;
     // цвет шапки списка: от обложки, а пока её нет, от темы; на светлой теме разбавляем
@@ -1028,9 +1030,19 @@ export component App inherits Window {
                                 accepted(value) => { root.proxy-changed(value); }
                             }
                         }
-                        Text { text: "О приложении"; color: Theme.text; font-size: 17px; font-weight: 700; }
-                        Text { text: "Музыка играет через официальный виджет SoundCloud, ключи и аккаунт не нужны. Если обход блокировки не помог, включи VPN."; color: Theme.muted; wrap: word-wrap; }
+                        HorizontalLayout {
+                            alignment: start;
+                            PillButton { label: "Проверить соединение"; primary: false; clicked => { root.run-diag(); } }
+                        }
                     }
+                }
+
+                if root.diag != "": Rectangle {
+                    background: Theme.panel;
+                    TouchArea { }
+                    Text { x: 40px; y: 40px; text: "Проверка соединения"; color: Theme.text; font-size: 28px; font-weight: 800; }
+                    Text { x: 40px; y: 96px; width: parent.width - 80px; text: root.diag; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
+                    PillButton { x: 40px; y: parent.height - 86px; label: "Закрыть"; primary: false; clicked => { root.diag = ""; } }
                 }
 
                 EnterVeil { settled: root.settled; tone: Theme.panel; strength: 0.9; }

@@ -803,6 +803,19 @@ fn main() -> Result<(), slint::PlatformError> {
     app.set_proxy(settings::load_proxy().into());
     app.on_proxy_changed(|value| settings::save_proxy(value.as_str()));
     app.on_bypass_changed(settings::save_bypass);
+    app.on_run_diag({
+        let weak = app.as_weak();
+        move || {
+            if let Some(app) = weak.upgrade() {
+                app.set_diag("Проверяю соединение, это займёт до полуминуты…".into());
+            }
+            let weak = weak.clone();
+            std::thread::spawn(move || {
+                let report = bypass::diagnose();
+                let _ = weak.upgrade_in_event_loop(move |app| app.set_diag(report.into()));
+            });
+        }
+    });
     app.invoke_apply_theme(settings::load_theme());
     app.set_animations(true);
     let web = web::Web::new();
