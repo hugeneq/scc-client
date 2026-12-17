@@ -133,18 +133,29 @@ fn resolve(host: &str) -> Vec<IpAddr> {
     ips
 }
 
-// где резать первый пакет: посередине имени сайта, иначе после первого байта
-fn split_at(chunk: &[u8], host: &str) -> usize {
-    if chunk.len() < 8 || chunk[0] != 0x16 {
-        return 0;
+// делит ClientHello на две TLS-записи у середины имени сайта; None, если это не целый ClientHello
+fn split_hello(chunk: &[u8], host: &str) -> Option<(Vec<u8>, Vec<u8>)> {
+    if chunk.len() < 16 || chunk[0] != 0x16 {
+        return None;
+    }
+    let len = u16::from_be_bytes([chunk[3], chunk[4]]) as usize;
+    if 5 + len != chunk.len() {
+        return None;
     }
     let name = host.as_bytes();
-    if name.len() >= 4 {
-        if let Some(i) = chunk.windows(name.len()).position(|w| w == name) {
-            return i + name.len() / 2;
-        }
-    }
-    1
+    let at = chunk[5..]
+        .windows(name.len().max(1))
+        .position(|w| w == name)
+        .map(|i| i + name.len() / 2)
+        .filter(|p| *p > 0 && *p < len)
+        .unwrap_or(1);
+    let record = |part: &[u8]| {
+        let mut r = vec![0x16, chunk[1], chunk[2]];
+        r.extend_from_slice(&(part.len() as u16).to_be_bytes());
+        r.extend_from_slice(part);
+        r
+    };
+    Some((record(&chunk[5..5 + at]), record(&chunk[5 + at..])))
 }
 
 fn b64(data: &[u8]) -> String {
@@ -323,17 +334,22 @@ fn handle(mut client: TcpStream) -> std::io::Result<()> {
         first.extend_from_slice(&buf[..n]);
     }
     client.set_read_timeout(None)?;
-    let cut = if upstream.is_some() {
-        0
+    // 1) ClientHello режется на две TLS-записи посреди имени сайта (по стандарту так можно),
+    // 2) каждая уходит отдельным TCP-пакетом: фильтр по имени сайта не видит имя целиком
+    let hello = if upstream.is_some() {
+        None
     } else {
-        split_at(&first, host)
+        split_hello(&first, host)
     };
-    log(&format!("{host}:{port} split at {cut}"));
-    if cut > 0 && cut < first.len() {
-        server.write_all(&first[..cut])?;
+    match &hello {
+        Some((one, _)) => log(&format!("{host}:{port} split at {}", one.len())),
+        None => log(&format!("{host}:{port} plain")),
+    }
+    if let Some((one, two)) = hello {
+        server.write_all(&one)?;
         server.flush()?;
         thread::sleep(Duration::from_millis(20));
-        server.write_all(&first[cut..])?;
+        server.write_all(&two)?;
     } else {
         server.write_all(&first)?;
     }
