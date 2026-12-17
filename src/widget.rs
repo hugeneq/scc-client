@@ -8,7 +8,9 @@ use std::rc::Rc;
 use slint::ComponentHandle;
 use wry::dpi::{LogicalPosition, LogicalSize};
 use wry::http::Response;
-use wry::{Rect, WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows};
+use wry::{
+    ProxyConfig, ProxyEndpoint, Rect, WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows,
+};
 
 use crate::App;
 
@@ -89,7 +91,15 @@ fn build(app: &App) -> Result<(WebView, WebContext), String> {
     let mut context = WebContext::new(Some(PathBuf::from(base).join("sc-client").join("webview")));
     let ui = app.as_weak();
     let window = app.window().window_handle();
-    let view = WebViewBuilder::new_with_web_context(&mut context)
+    let mut builder = WebViewBuilder::new_with_web_context(&mut context);
+    // обход блокировки: весь трафик виджета идёт через локальный прокси
+    if let Some(port) = crate::bypass::port() {
+        builder = builder.with_proxy_config(ProxyConfig::Http(ProxyEndpoint {
+            host: "127.0.0.1".into(),
+            port: port.to_string(),
+        }));
+    }
+    let view = builder
         .with_custom_protocol("sc".into(), |_, _| {
             Response::builder()
                 .header("Content-Type", "text/html; charset=utf-8")

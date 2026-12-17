@@ -647,6 +647,8 @@ export component App inherits Window {
     callback open-now();
     callback open-source();
     callback play-shuffled();
+    in-out property <bool> bypass: true;
+    callback bypass-changed(bool);
 
     property <bool> has-list: root.section >= 1 && root.section <= 2 && root.rows.length > 0;
     // цвет шапки списка: от обложки, а пока её нет, от темы; на светлой теме разбавляем
@@ -980,8 +982,41 @@ export component App inherits Window {
                             }
                         }
                         Rectangle { height: 10px; }
+                        Text { text: "Обход блокировки"; color: Theme.text; font-size: 17px; font-weight: 700; }
+                        Text { text: "Если SoundCloud у тебя не открывается, программа ищет обходной путь сама, без VPN. Работает не у всех провайдеров. Изменение подействует после перезапуска."; color: Theme.muted; wrap: word-wrap; }
+                        Rectangle {
+                            height: 30px;
+                            HorizontalLayout {
+                                alignment: start;
+                                spacing: 14px;
+                                Rectangle {
+                                    width: 46px;
+                                    height: 26px;
+                                    border-radius: 13px;
+                                    background: root.bypass ? Theme.accent : Theme.track;
+                                    animate background { duration: 160ms; easing: ease-out; }
+                                    Rectangle {
+                                        x: root.bypass ? parent.width - self.width - 3px : 3px;
+                                        y: 3px;
+                                        width: 20px;
+                                        height: 20px;
+                                        border-radius: 10px;
+                                        background: #ffffff;
+                                        animate x { duration: 160ms; easing: ease-out; }
+                                    }
+                                    TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => {
+                                            root.bypass = !root.bypass;
+                                            root.bypass-changed(root.bypass);
+                                        }
+                                    }
+                                }
+                                Text { text: root.bypass ? "Включён" : "Выключен"; color: Theme.text; vertical-alignment: center; }
+                            }
+                        }
                         Text { text: "О приложении"; color: Theme.text; font-size: 17px; font-weight: 700; }
-                        Text { text: "Музыка играет через официальный виджет SoundCloud, ключи и аккаунт не нужны. Если SoundCloud у тебя заблокирован, включи VPN."; color: Theme.muted; wrap: word-wrap; }
+                        Text { text: "Музыка играет через официальный виджет SoundCloud, ключи и аккаунт не нужны. Если обход блокировки не помог, включи VPN."; color: Theme.muted; wrap: word-wrap; }
                     }
                 }
 

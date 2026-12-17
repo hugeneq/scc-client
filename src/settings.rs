@@ -24,15 +24,34 @@ pub fn load_theme() -> i32 {
         .unwrap_or(0) as i32
 }
 
-pub fn save_theme(theme: i32) {
+fn read() -> Value {
+    dir()
+        .and_then(|d| std::fs::read_to_string(d.join("settings.json")).ok())
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_else(|| json!({}))
+}
+
+fn update(key: &str, value: Value) {
     let Some(dir) = dir() else {
         return;
     };
+    let mut all = read();
+    all[key] = value;
     let _ = std::fs::create_dir_all(&dir);
-    let _ = std::fs::write(
-        dir.join("settings.json"),
-        json!({ "theme": theme }).to_string(),
-    );
+    let _ = std::fs::write(dir.join("settings.json"), all.to_string());
+}
+
+pub fn save_theme(theme: i32) {
+    update("theme", json!(theme));
+}
+
+// обход блокировки включён, пока человек сам не выключил
+pub fn load_bypass() -> bool {
+    read()["bypass"].as_bool().unwrap_or(true)
+}
+
+pub fn save_bypass(on: bool) {
+    update("bypass", json!(on));
 }
 
 // ключи больше не нужны: стираем старый конфиг с секретом и временные файлы потоков

@@ -1,6 +1,7 @@
 // В релизной сборке не открываем консоль на Windows
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod bypass;
 mod cover;
 mod dwm;
 mod player;
@@ -794,6 +795,12 @@ fn main() -> Result<(), slint::PlatformError> {
         return snapshot::run(&app, dir.into());
     }
     settings::forget_keys();
+    let use_bypass = settings::load_bypass() && std::env::var_os("SC_NO_BYPASS").is_none();
+    if use_bypass {
+        bypass::start();
+    }
+    app.set_bypass(use_bypass);
+    app.on_bypass_changed(settings::save_bypass);
     app.invoke_apply_theme(settings::load_theme());
     app.set_animations(true);
     let web = web::Web::new();
