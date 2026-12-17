@@ -206,7 +206,7 @@ pub fn install(opts: &Options, report: Report) -> Result<Installed, String> {
     {
         let mut src = File::open(&exe_path).map_err(err("Не открылся установщик"))?;
         let mut dst = File::create(&tmp).map_err(err("Не записалась программа удаления"))?;
-        std::io::copy(&mut src.by_ref().take(pay.stub_len), &mut dst)
+        std::io::copy(&mut (&mut src).take(pay.stub_len), &mut dst)
             .map_err(err("Не записалась программа удаления"))?;
     }
     let _ = fs::remove_file(&uninstaller);
