@@ -797,9 +797,11 @@ fn main() -> Result<(), slint::PlatformError> {
     settings::forget_keys();
     let use_bypass = settings::load_bypass() && std::env::var_os("SC_NO_BYPASS").is_none();
     if use_bypass {
-        bypass::start();
+        bypass::start(&settings::load_proxy());
     }
     app.set_bypass(use_bypass);
+    app.set_proxy(settings::load_proxy().into());
+    app.on_proxy_changed(|value| settings::save_proxy(value.as_str()));
     app.on_bypass_changed(settings::save_bypass);
     app.invoke_apply_theme(settings::load_theme());
     app.set_animations(true);

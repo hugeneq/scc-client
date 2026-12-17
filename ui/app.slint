@@ -649,6 +649,8 @@ export component App inherits Window {
     callback play-shuffled();
     in-out property <bool> bypass: true;
     callback bypass-changed(bool);
+    in-out property <string> proxy;
+    callback proxy-changed(string);
 
     property <bool> has-list: root.section >= 1 && root.section <= 2 && root.rows.length > 0;
     // цвет шапки списка: от обложки, а пока её нет, от темы; на светлой теме разбавляем
@@ -1013,6 +1015,17 @@ export component App inherits Window {
                                     }
                                 }
                                 Text { text: root.bypass ? "Включён" : "Выключен"; color: Theme.text; vertical-alignment: center; }
+                            }
+                        }
+                        Text { text: "Свой прокси (необязательно). Адрес вида socks5://логин:пароль@адрес:порт или http://адрес:порт, затем Enter и перезапуск. Хранится только на этом компьютере."; color: Theme.muted; wrap: word-wrap; }
+                        Rectangle {
+                            height: 46px;
+                            Field {
+                                x: 0px;
+                                width: 520px;
+                                placeholder: "Пусто: напрямую, с обходом блокировки";
+                                text <=> root.proxy;
+                                accepted(value) => { root.proxy-changed(value); }
                             }
                         }
                         Text { text: "О приложении"; color: Theme.text; font-size: 17px; font-weight: 700; }

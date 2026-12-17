@@ -12,6 +12,8 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 static PORT: OnceLock<u16> = OnceLock::new();
+// свой прокси человека (если задан): трафик идёт через него, а не напрямую
+static UPSTREAM: OnceLock<reqwest::Url> = OnceLock::new();
 static CACHE: Mutex<Option<HashMap<String, (Instant, Vec<IpAddr>)>>> = Mutex::new(None);
 
 pub fn port() -> Option<u16> {
@@ -31,7 +33,12 @@ fn log(line: &str) {
 }
 
 // запускает прокси и направляет в него запросы самого приложения; WebView2 берёт порт из port()
-pub fn start() {
+pub fn start(upstream: &str) {
+    if let Ok(url) = reqwest::Url::parse(upstream.trim()) {
+        if url.host_str().is_some() {
+            let _ = UPSTREAM.set(url);
+        }
+    }
     let Ok(listener) = TcpListener::bind("127.0.0.1:0") else {
         return;
     };
@@ -140,6 +147,113 @@ fn split_at(chunk: &[u8], host: &str) -> usize {
     1
 }
 
+fn b64(data: &[u8]) -> String {
+    const T: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for c in data.chunks(3) {
+        let n = (c[0] as u32) << 16
+            | (*c.get(1).unwrap_or(&0) as u32) << 8
+            | *c.get(2).unwrap_or(&0) as u32;
+        out.push(T[(n >> 18) as usize & 63] as char);
+        out.push(T[(n >> 12) as usize & 63] as char);
+        out.push(if c.len() > 1 {
+            T[(n >> 6) as usize & 63] as char
+        } else {
+            '='
+        });
+        out.push(if c.len() > 2 {
+            T[n as usize & 63] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+// соединение с сайтом через свой прокси человека (HTTP CONNECT или SOCKS5)
+fn via_upstream(up: &reqwest::Url, host: &str, port: u16) -> std::io::Result<TcpStream> {
+    use std::io::{Error, ErrorKind};
+    let bad = |m: &str| Error::new(ErrorKind::Other, m.to_string());
+    let uhost = up.host_str().unwrap_or("");
+    let socks = up.scheme().starts_with("socks");
+    let uport = up.port().unwrap_or(if socks { 1080 } else { 8080 });
+    let addr = (uhost, uport)
+        .to_socket_addrs()?
+        .next()
+        .ok_or_else(|| bad("адрес прокси не найден"))?;
+    let mut s = TcpStream::connect_timeout(&addr, Duration::from_secs(10))?;
+    s.set_read_timeout(Some(Duration::from_secs(15)))?;
+    let (user, pass) = (up.username(), up.password().unwrap_or(""));
+    if socks {
+        let auth = !user.is_empty();
+        s.write_all(if auth { &[5, 2, 0, 2] } else { &[5, 1, 0] })?;
+        let mut r = [0u8; 2];
+        s.read_exact(&mut r)?;
+        if r[1] == 2 {
+            let mut m = vec![1, user.len() as u8];
+            m.extend_from_slice(user.as_bytes());
+            m.push(pass.len() as u8);
+            m.extend_from_slice(pass.as_bytes());
+            s.write_all(&m)?;
+            s.read_exact(&mut r)?;
+            if r[1] != 0 {
+                return Err(bad("прокси не принял логин и пароль"));
+            }
+        } else if r[1] != 0 {
+            return Err(bad("прокси не подошёл по способу входа"));
+        }
+        let mut m = vec![5, 1, 0, 3, host.len() as u8];
+        m.extend_from_slice(host.as_bytes());
+        m.extend_from_slice(&port.to_be_bytes());
+        s.write_all(&m)?;
+        let mut h = [0u8; 4];
+        s.read_exact(&mut h)?;
+        if h[1] != 0 {
+            return Err(bad("прокси не смог открыть соединение"));
+        }
+        let rest = match h[3] {
+            1 => 6,
+            4 => 18,
+            _ => {
+                let mut l = [0u8; 1];
+                s.read_exact(&mut l)?;
+                l[0] as usize + 2
+            }
+        };
+        let mut skip = vec![0u8; rest];
+        s.read_exact(&mut skip)?;
+    } else {
+        let mut req = format!("CONNECT {host}:{port} HTTP/1.1\r\nHost: {host}:{port}\r\n");
+        if !user.is_empty() {
+            req += &format!(
+                "Proxy-Authorization: Basic {}\r\n",
+                b64(format!("{user}:{pass}").as_bytes())
+            );
+        }
+        req += "\r\n";
+        s.write_all(req.as_bytes())?;
+        let mut head = Vec::new();
+        let mut b = [0u8; 1];
+        while !head.ends_with(b"\r\n\r\n") && head.len() < 8192 {
+            if s.read(&mut b)? == 0 {
+                break;
+            }
+            head.push(b[0]);
+        }
+        let line = String::from_utf8_lossy(&head);
+        if !line
+            .split_whitespace()
+            .nth(1)
+            .map(|c| c == "200")
+            .unwrap_or(false)
+        {
+            return Err(bad("прокси отказал в соединении"));
+        }
+    }
+    s.set_read_timeout(None)?;
+    Ok(s)
+}
+
 fn handle(mut client: TcpStream) -> std::io::Result<()> {
     client.set_read_timeout(Some(Duration::from_secs(15)))?;
     let mut head = Vec::new();
@@ -172,7 +286,18 @@ fn handle(mut client: TcpStream) -> std::io::Result<()> {
         None => (target, 443u16),
     };
     let mut server = None;
-    for ip in resolve(host) {
+    let upstream = UPSTREAM.get();
+    if let Some(up) = upstream {
+        match via_upstream(up, host, port) {
+            Ok(s) => server = Some(s),
+            Err(e) => log(&format!("{host}:{port} через свой прокси: {e}")),
+        }
+    }
+    for ip in if upstream.is_some() {
+        Vec::new()
+    } else {
+        resolve(host)
+    } {
         if let Ok(s) =
             TcpStream::connect_timeout(&SocketAddr::new(ip, port), Duration::from_secs(8))
         {
@@ -198,7 +323,11 @@ fn handle(mut client: TcpStream) -> std::io::Result<()> {
         first.extend_from_slice(&buf[..n]);
     }
     client.set_read_timeout(None)?;
-    let cut = split_at(&first, host);
+    let cut = if upstream.is_some() {
+        0
+    } else {
+        split_at(&first, host)
+    };
     log(&format!("{host}:{port} split at {cut}"));
     if cut > 0 && cut < first.len() {
         server.write_all(&first[..cut])?;

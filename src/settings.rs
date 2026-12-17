@@ -50,6 +50,15 @@ pub fn load_bypass() -> bool {
     read()["bypass"].as_bool().unwrap_or(true)
 }
 
+// свой прокси (необязательно): socks5://логин:пароль@адрес:порт или http://адрес:порт
+pub fn load_proxy() -> String {
+    read()["proxy"].as_str().unwrap_or("").to_string()
+}
+
+pub fn save_proxy(value: &str) {
+    update("proxy", json!(value.trim()));
+}
+
 pub fn save_bypass(on: bool) {
     update("bypass", json!(on));
 }
