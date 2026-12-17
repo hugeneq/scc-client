@@ -260,7 +260,7 @@ export component Setup inherits Window {
         : (root.page == 3 ? "Можно слушать" : root.page == 2 ? "SC Client" : root.update ? "SC Client" : "для SoundCloud");
     out property <string> lead: root.page == 4 ? root.error : root.page == 2 ? root.step : root.uninstall
         ? (root.page == 3 ? "Программа и ярлыки удалены. Спасибо, что пользовался!" : "Программа и ярлыки будут удалены с этого компьютера.")
-        : (root.page == 3 ? "Установлено в " + root.where-installed : root.update
+        : (root.page == 3 ? "SC Client установлен и ждёт первую ссылку. Ярлыки уже на месте." : root.update
             ? "Нашёл установленную версию. Заменю её новой, настройки и недавние ссылки останутся."
             : "Вставь ссылку на трек или плейлист — и музыка заиграет сразу. Без аккаунта и ключей.");
 
