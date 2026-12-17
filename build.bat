@@ -20,24 +20,22 @@ if errorlevel 1 goto fail
 copy /y "target\release\sc-client.exe" "sc-client.exe" >nul
 
 echo [2/2] Making installer...
-call :findiscc
-if defined ISCC goto pack
-echo Inno Setup not found, installing it with winget...
-winget install -e --id JRSoftware.InnoSetup
-call :findiscc
-if not defined ISCC goto noinno
-
-:pack
-"%ISCC%" installer.iss >> build.log 2>&1
+"%CARGO%" build --release -p sc-client-setup >> build.log 2>&1
+if errorlevel 1 goto fail
+set "PY="
+where python >nul 2>nul && set "PY=python"
+where py >nul 2>nul && set "PY=py"
+if not defined PY goto nopython
+%PY% installer\pack.py target\release\sc-client-setup.exe target\release\sc-client.exe SC-Client-Setup.exe >> build.log 2>&1
 if errorlevel 1 goto fail
 echo.
 echo DONE: SC-Client-Setup.exe is in this folder.
 pause
 exit /b 0
 
-:noinno
+:nopython
 echo.
-echo sc-client.exe is ready, but no installer: Inno Setup is missing.
+echo sc-client.exe is ready, but no installer: Python is needed to pack it.
 pause
 exit /b 1
 
@@ -46,8 +44,3 @@ echo.
 echo FAILED. Send build.log (or a screenshot of this window) to Claude.
 pause
 exit /b 1
-
-:findiscc
-set "ISCC="
-for %%V in (6 7) do for %%D in ("%ProgramFiles(x86)%" "%ProgramFiles%" "%LOCALAPPDATA%\Programs") do if exist "%%~D\Inno Setup %%V\ISCC.exe" set "ISCC=%%~D\Inno Setup %%V\ISCC.exe"
-exit /b 0

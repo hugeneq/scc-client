@@ -1,0 +1,517 @@
+// Окно установщика и удаления: те же цвета и форма, что у приложения (фиолетовая тема)
+global C {
+    out property <color> top: #110b20;
+    out property <color> raised: #1d1633;
+    out property <color> hover: #271d45;
+    out property <color> text: #f4f1fb;
+    out property <color> muted: #a29bbd;
+    out property <color> faint: #6b6389;
+    out property <color> accent: #6c47ff;
+    out property <color> accent-hover: #7d5cff;
+    out property <color> accent-text: #ab90ff;
+    out property <color> wash: #2b1a63;
+    out property <color> vinyl: #1b1233;
+    out property <color> line: #ffffff12;
+    out property <color> bad: #ff8a8d;
+}
+
+global Icons {
+    out property <image> check: @image-url("icons/check.svg");
+    out property <image> back: @image-url("icons/back.svg");
+}
+
+component Mark inherits Rectangle {
+    width: 30px;
+    height: 30px;
+    Rectangle { x: 2px; y: 13px; width: 5px; height: 14px; border-radius: 2.5px; background: C.accent-text; }
+    Rectangle { x: 9.5px; y: 4px; width: 5px; height: 23px; border-radius: 2.5px; background: C.accent; }
+    Rectangle { x: 17px; y: 9px; width: 5px; height: 18px; border-radius: 2.5px; background: C.accent-text; }
+    Rectangle { x: 24.5px; y: 16px; width: 5px; height: 11px; border-radius: 2.5px; background: C.accent; }
+}
+
+// «вуаль»: на миг закрывает левую панель и плавно растворяется, так страницы сменяются мягко
+component Veil inherits Rectangle {
+    in property <bool> settled: true;
+    property <float> alpha: 0;
+    background: C.top.with-alpha(root.alpha);
+    states [
+        entering when !root.settled: { alpha: 0.95; }
+        idle when root.settled: {
+            alpha: 0;
+            in { animate alpha { duration: 320ms; easing: ease-out; } }
+        }
+    ]
+}
+
+component Pill inherits Rectangle {
+    in property <string> label;
+    in property <bool> primary: true;
+    in property <length> button-width: 190px;
+    callback clicked;
+    width: root.button-width;
+    height: 48px;
+    border-radius: 24px;
+    background: root.primary ? (touch.has-hover ? C.accent-hover : C.accent) : (touch.has-hover ? C.hover : C.raised);
+    animate background { duration: 150ms; easing: ease-out; }
+    Rectangle {
+        x: -4px;
+        y: -4px;
+        width: parent.width + 8px;
+        height: parent.height + 8px;
+        border-radius: 28px;
+        background: C.accent.with-alpha(root.primary && touch.has-hover ? 0.22 : 0);
+        animate background { duration: 180ms; easing: ease-out; }
+    }
+    Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.label;
+        color: #ffffff;
+        font-size: 15px;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component LinkText inherits Rectangle {
+    in property <string> label;
+    callback clicked;
+    Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.label;
+        color: touch.has-hover ? C.text : C.muted;
+        animate color { duration: 140ms; }
+        font-size: 14px;
+        font-weight: 600;
+        vertical-alignment: center;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component Toggle inherits Rectangle {
+    in property <bool> checked;
+    width: 44px;
+    height: 26px;
+    border-radius: 13px;
+    background: root.checked ? C.accent : #ffffff22;
+    animate background { duration: 160ms; easing: ease-out; }
+    Rectangle {
+        x: root.checked ? parent.width - self.width - 3px : 3px;
+        y: 3px;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        background: #ffffff;
+        animate x { duration: 160ms; easing: ease-out; }
+    }
+}
+
+component OptionRow inherits Rectangle {
+    in property <string> label;
+    in-out property <bool> checked;
+    height: 48px;
+    border-radius: 14px;
+    background: touch.has-hover ? C.raised : C.raised.with-alpha(0);
+    animate background { duration: 140ms; easing: ease-out; }
+    Text {
+        x: 14px;
+        width: parent.width - 80px;
+        height: parent.height;
+        text: root.label;
+        color: C.text;
+        font-size: 14px;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Toggle {
+        x: parent.width - self.width - 14px;
+        y: (parent.height - self.height) / 2;
+        checked: root.checked;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.checked = !root.checked; }
+    }
+}
+
+// правая половина: пластинка, круги-волны и танцующий эквалайзер
+component Art inherits Rectangle {
+    in property <bool> busy;
+    property <int> t;
+    property <int> ripple;
+    background: @linear-gradient(180deg, C.top 0%, C.wash 100%);
+    clip: true;
+    Timer {
+        interval: root.busy ? 110ms : 170ms;
+        running: true;
+        triggered => { root.t += 1; }
+    }
+    Timer {
+        interval: 750ms;
+        running: true;
+        triggered => { root.ripple += 1; }
+    }
+    Rectangle {
+        x: 180px - 165px;
+        y: 205px - 165px;
+        width: 330px;
+        height: 330px;
+        border-radius: 165px;
+        background: C.accent.with-alpha(0.07);
+    }
+    for k in 3: Rectangle {
+        width: 300px + k * 26px;
+        height: self.width;
+        x: 180px - self.width / 2;
+        y: 205px - self.height / 2;
+        border-radius: self.width / 2;
+        border-width: 2px;
+        border-color: mod(root.ripple, 3) == k ? C.accent.with-alpha(0.55) : C.accent.with-alpha(0);
+        animate border-color { duration: 700ms; easing: ease-out; }
+    }
+    Rectangle {
+        x: 45px;
+        y: 70px;
+        width: 270px;
+        height: 270px;
+        border-radius: 135px;
+        background: C.vinyl;
+        border-width: 1px;
+        border-color: C.line;
+        Rectangle { x: 26px; y: 26px; width: 218px; height: 218px; border-radius: 109px; border-width: 1px; border-color: C.line; }
+        Rectangle { x: 52px; y: 52px; width: 166px; height: 166px; border-radius: 83px; border-width: 1px; border-color: C.line; }
+        Rectangle { x: 78px; y: 78px; width: 114px; height: 114px; border-radius: 57px; border-width: 1px; border-color: C.line; }
+        Rectangle {
+            x: 93px;
+            y: 93px;
+            width: 84px;
+            height: 84px;
+            border-radius: 42px;
+            background: C.accent;
+            Rectangle { x: 24px; y: 28px; width: 5px; height: 28px; border-radius: 2.5px; background: #ffffff; }
+            Rectangle { x: 34px; y: 20px; width: 5px; height: 44px; border-radius: 2.5px; background: #ffffff; }
+            Rectangle { x: 44px; y: 25px; width: 5px; height: 34px; border-radius: 2.5px; background: #ffffff; }
+            Rectangle { x: 54px; y: 31px; width: 5px; height: 22px; border-radius: 2.5px; background: #ffffff; }
+        }
+    }
+    for i in 11: Rectangle {
+        x: 107px + i * 14px;
+        y: 440px - self.height;
+        width: 6px;
+        height: (8 + mod(root.t * (i + 3) + i * 5, 12) * 3) * 1px;
+        border-radius: 3px;
+        background: i == 5 ? C.accent-text : C.accent.with-alpha(0.75);
+        animate height { duration: 130ms; easing: ease-in-out; }
+    }
+}
+
+export component Setup inherits Window {
+    title: "SC Client";
+    icon: @image-url("icons/app.png");
+    preferred-width: 760px;
+    preferred-height: 480px;
+    min-width: 760px;
+    max-width: 760px;
+    min-height: 480px;
+    max-height: 480px;
+    background: C.top;
+    default-font-family: "Segoe UI";
+    default-font-size: 14px;
+
+    // 0 приветствие, 1 параметры, 2 идёт работа, 3 готово, 4 ошибка
+    in-out property <int> page: 0;
+    in property <bool> uninstall;
+    in property <bool> update;
+    in property <bool> animations: false;
+    in property <string> version;
+    in-out property <string> path;
+    in-out property <bool> desktop: true;
+    in-out property <bool> menu: true;
+    in-out property <bool> launch: true;
+    in-out property <bool> purge: false;
+    in property <float> progress;
+    in property <string> step;
+    in property <string> error;
+    in property <string> where-installed;
+    in property <string> warn;
+    property <bool> settled: true;
+
+    callback start();
+    callback browse();
+    callback finish();
+
+    out property <color> caption: C.top;
+    out property <bool> caption-dark: true;
+
+    out property <string> head1: root.page == 4 ? "Ошибка" : root.uninstall
+        ? (root.page == 0 ? "Удалить" : root.page == 2 ? "Удаляю" : "SC Client")
+        : (root.page == 2 ? "Устанавливаю" : root.page == 3 ? "Готово!" : root.update ? "Обновить" : "Лёгкий плеер");
+    out property <string> head2: root.page == 4 ? (root.uninstall ? "удаления" : "установки") : root.uninstall
+        ? (root.page == 3 ? "удалён" : root.page == 0 ? "SC Client?" : "SC Client")
+        : (root.page == 3 ? "Можно слушать" : root.page == 2 ? "SC Client" : root.update ? "SC Client" : "для SoundCloud");
+    out property <string> lead: root.page == 4 ? root.error : root.page == 2 ? root.step : root.uninstall
+        ? (root.page == 3 ? "Программа и ярлыки удалены. Спасибо, что пользовался!" : "Программа и ярлыки будут удалены с этого компьютера.")
+        : (root.page == 3 ? "Установлено в " + root.where-installed : root.update
+            ? "Нашёл установленную версию. Заменю её новой, настройки и недавние ссылки останутся."
+            : "Вставь ссылку на трек или плейлист — и музыка заиграет сразу. Без аккаунта и ключей.");
+
+    changed page => {
+        if (root.animations) { root.settled = false; }
+    }
+    Timer {
+        interval: 50ms;
+        running: !root.settled;
+        triggered => { root.settled = true; }
+    }
+
+    // ---------- левая панель ----------
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 400px;
+        height: 480px;
+        background: C.top;
+        clip: true;
+
+        // приветствие, работа, готово, ошибка
+        if root.page != 1: Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            Text { x: 44px; y: 112px; width: 330px; height: 44px; text: root.head1; color: C.text; font-size: 36px; font-weight: 800; vertical-alignment: center; }
+            Text { x: 44px; y: 154px; width: 330px; height: 44px; text: root.head2; color: root.page == 4 ? C.bad : C.accent-text; font-size: 36px; font-weight: 800; vertical-alignment: center; }
+            Text {
+                x: 44px;
+                y: 214px;
+                width: 312px;
+                height: 64px;
+                text: root.lead;
+                color: root.page == 4 ? C.bad : C.muted;
+                font-size: 14px;
+                wrap: word-wrap;
+                overflow: elide;
+            }
+
+            // идёт работа: полоса
+            if root.page == 2: Rectangle {
+                x: 44px;
+                y: 290px;
+                width: 312px;
+                height: 10px;
+                border-radius: 5px;
+                background: #ffffff1c;
+                Rectangle {
+                    x: 0px;
+                    y: 0px;
+                    width: max(10px, parent.width * root.progress);
+                    height: parent.height;
+                    border-radius: 5px;
+                    background: @linear-gradient(90deg, C.accent 0%, C.accent-text 100%);
+                    animate width { duration: 280ms; easing: ease-out; }
+                }
+            }
+            if root.page == 2: Text {
+                x: 44px;
+                y: 308px;
+                width: 312px;
+                height: 20px;
+                text: "\{Math.round(root.progress * 100)}%";
+                color: C.faint;
+                font-size: 12px;
+                horizontal-alignment: right;
+            }
+
+            // удаление: хотим стереть и настройки?
+            if root.page == 0 && root.uninstall: OptionRow {
+                x: 44px;
+                y: 262px;
+                width: 312px;
+                label: "Удалить и настройки с недавними";
+                checked <=> root.purge;
+            }
+            // конец установки: запуск
+            if root.page == 3 && !root.uninstall: OptionRow {
+                x: 44px;
+                y: 262px;
+                width: 312px;
+                label: "Запустить SC Client";
+                checked <=> root.launch;
+            }
+            if root.page == 3 && !root.uninstall && root.warn != "": Text {
+                x: 44px;
+                y: 380px;
+                width: 312px;
+                height: 40px;
+                text: root.warn;
+                color: C.bad;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+
+            if root.page == 0 && !root.uninstall: Pill {
+                x: 44px;
+                y: 316px;
+                label: root.update ? "Обновить" : "Установить";
+                clicked => { root.start(); }
+            }
+            if root.page == 0 && !root.uninstall: LinkText {
+                x: 254px;
+                y: 316px;
+                width: 110px;
+                height: 48px;
+                label: "Параметры";
+                clicked => { root.page = 1; }
+            }
+            if root.page == 0 && root.uninstall: Pill {
+                x: 44px;
+                y: 330px;
+                button-width: 170px;
+                label: "Удалить";
+                clicked => { root.start(); }
+            }
+            if root.page == 0 && root.uninstall: Pill {
+                x: 232px;
+                y: 330px;
+                button-width: 120px;
+                primary: false;
+                label: "Отмена";
+                clicked => { root.finish(); }
+            }
+            if root.page == 3: Pill {
+                x: 44px;
+                y: 330px;
+                label: "Закрыть";
+                clicked => { root.finish(); }
+            }
+            if root.page == 4: Pill {
+                x: 44px;
+                y: 330px;
+                button-width: 170px;
+                label: "Повторить";
+                clicked => { root.start(); }
+            }
+            if root.page == 4: Pill {
+                x: 232px;
+                y: 330px;
+                button-width: 120px;
+                primary: false;
+                label: "Закрыть";
+                clicked => { root.finish(); }
+            }
+        }
+
+        // параметры установки
+        if root.page == 1: Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            Rectangle {
+                x: 44px;
+                y: 96px;
+                width: 40px;
+                height: 40px;
+                border-radius: 20px;
+                background: back-touch.has-hover ? C.hover : C.raised;
+                animate background { duration: 140ms; }
+                Image { source: Icons.back; colorize: C.text; width: 18px; height: 18px; x: 11px; y: 11px; }
+                back-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.page = 0; }
+                }
+            }
+            Text { x: 98px; y: 96px; width: 250px; height: 40px; text: "Параметры"; color: C.text; font-size: 24px; font-weight: 800; vertical-alignment: center; }
+            Text { x: 44px; y: 162px; width: 312px; height: 18px; text: "Папка установки"; color: C.faint; font-size: 12px; font-weight: 700; }
+            Rectangle {
+                x: 44px;
+                y: 186px;
+                width: 312px;
+                height: 48px;
+                border-radius: 14px;
+                background: C.raised;
+                Rectangle {
+                    x: 16px;
+                    width: parent.width - 16px - 96px;
+                    height: parent.height;
+                    clip: true;
+                    TextInput {
+                        property <length> scroll;
+                        x: min(0px, max(parent.width - self.width, self.scroll));
+                        width: max(parent.width, self.preferred-width + 2px);
+                        height: parent.height;
+                        vertical-alignment: center;
+                        single-line: true;
+                        font-size: 13px;
+                        color: C.text;
+                        property <string> outside: root.path;
+                        text: root.path;
+                        changed outside => { self.text = self.outside; }
+                        selection-background-color: C.accent;
+                        selection-foreground-color: #ffffff;
+                        edited => { root.path = self.text; }
+                        cursor-position-changed(point) => {
+                            if (point.x + self.scroll < 0px) { self.scroll = -point.x; }
+                            if (point.x + self.scroll > parent.width - 2px) { self.scroll = parent.width - point.x - 2px; }
+                        }
+                    }
+                }
+                Rectangle {
+                    x: parent.width - 88px;
+                    y: 8px;
+                    width: 80px;
+                    height: 32px;
+                    border-radius: 16px;
+                    background: browse-touch.has-hover ? C.accent : C.hover;
+                    animate background { duration: 140ms; }
+                    Text { width: parent.width; height: parent.height; text: "Обзор"; color: #ffffff; font-size: 13px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                    browse-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.browse(); }
+                    }
+                }
+            }
+            OptionRow { x: 44px; y: 256px; width: 312px; label: "Ярлык на рабочем столе"; checked <=> root.desktop; }
+            OptionRow { x: 44px; y: 308px; width: 312px; label: "Ярлык в меню «Пуск»"; checked <=> root.menu; }
+            Pill {
+                x: 44px;
+                y: 380px;
+                button-width: 150px;
+                label: "Готово";
+                clicked => { root.page = 0; }
+            }
+        }
+
+        Veil { x: 0px; y: 0px; width: parent.width; height: parent.height; settled: root.settled; }
+
+        Mark { x: 44px; y: 34px; }
+        Text { x: 84px; y: 34px; height: 30px; text: "SC Client"; color: C.text; font-size: 17px; font-weight: 800; vertical-alignment: center; }
+        Text {
+            x: 44px;
+            y: 436px;
+            width: 312px;
+            height: 20px;
+            text: "Версия " + root.version + " · права администратора не нужны";
+            color: C.faint;
+            font-size: 12px;
+        }
+    }
+
+    // ---------- правая половина ----------
+    Art {
+        x: 400px;
+        y: 0px;
+        width: 360px;
+        height: 480px;
+        busy: root.page == 2;
+    }
+}

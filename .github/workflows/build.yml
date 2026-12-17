@@ -28,7 +28,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: cargo-${{ hashFiles('Cargo.toml') }}
+          key: cargo-${{ hashFiles('Cargo.toml', 'installer/Cargo.toml') }}
           restore-keys: cargo-
 
       - name: Render UI preview
@@ -42,42 +42,92 @@ jobs:
       - name: Build exe
         run: cargo build --release
 
-      - name: Make installer
+      - name: Build the installer
+        run: cargo build --release -p sc-client-setup
+
+      - name: Render installer preview
+        shell: pwsh
+        continue-on-error: true
+        timeout-minutes: 5
+        run: |
+          New-Item -ItemType Directory -Force preview\installer | Out-Null
+          $env:SC_SETUP_PREVIEW = "$pwd\preview\installer"
+          $p = Start-Process .\target\release\sc-client-setup.exe -PassThru
+          if (-not $p.WaitForExit(90000)) { $p.Kill(); throw 'installer preview hung' }
+          Get-ChildItem preview\installer | Select-Object Name, Length
+
+      - name: Pack the installer (stub + app)
         shell: pwsh
         run: |
-          $paths = "${env:ProgramFiles(x86)}\Inno Setup *\ISCC.exe", "$env:ProgramFiles\Inno Setup *\ISCC.exe"
-          $iscc = Get-ChildItem $paths -ErrorAction SilentlyContinue | Select-Object -First 1
-          if (-not $iscc) {
-            choco install innosetup -y --no-progress
-            $iscc = Get-ChildItem $paths -ErrorAction SilentlyContinue | Select-Object -First 1
-          }
-          & $iscc.FullName installer.iss
+          python installer\pack.py target\release\sc-client-setup.exe target\release\sc-client.exe SC-Client-Setup.exe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Copy-Item target\release\sc-client.exe .
 
-      - name: Test the installer (install, start, uninstall)
+      - name: Test the installer (silent and window, install, start, uninstall)
         shell: pwsh
         run: |
           $setup = (Resolve-Path .\SC-Client-Setup.exe).Path
           "Installer: {0:N1} MB" -f ((Get-Item $setup).Length / 1MB)
-          Start-Process $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/TASKS=desktopicon','/LOG=install.log' -Wait
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          New-Item -ItemType Directory -Force preview\installer | Out-Null
+          function Shot($name) {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $bmp.Save("$pwd\preview\installer\$name.png")
+          }
+          function Log { if (Test-Path "$env:TEMP\sc-client-setup.log") { Get-Content "$env:TEMP\sc-client-setup.log" -Tail 40 } }
+          function WaitFor($cond, $sec) { for ($i = 0; $i -lt $sec * 4 -and -not (& $cond); $i++) { Start-Sleep -Milliseconds 250 }; & $cond }
           $dir = Join-Path $env:LOCALAPPDATA 'Programs\SC Client'
           $exe = Join-Path $dir 'sc-client.exe'
-          if (-not (Test-Path $exe)) { Get-Content install.log -Tail 30; throw "exe was not installed to $dir" }
+          $unins = Join-Path $dir 'uninstall.exe'
+          $reg = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\SCClient'
           $menu = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\SC Client.lnk'
           $desk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'SC Client.lnk'
-          "installed to $dir"
-          "start menu shortcut: $(Test-Path $menu), desktop shortcut: $(Test-Path $desk)"
-          if (-not (Test-Path $menu)) { throw 'no start menu shortcut' }
-          $p = Start-Process $exe -PassThru
+          function Gone { -not (Test-Path $exe) -and -not (Test-Path $reg) -and -not (Test-Path $menu) -and -not (Test-Path $desk) -and -not (Test-Path $dir) }
+
+          # 1. тихая установка
+          $p = Start-Process $setup -ArgumentList '/S' -Wait -PassThru
+          if ($p.ExitCode) { Log; throw "silent install exit code $($p.ExitCode)" }
+          foreach ($f in $exe, $unins, $menu, $desk) { if (-not (Test-Path $f)) { Log; throw "missing after install: $f" } }
+          if (-not (Test-Path $reg)) { throw 'no uninstall registry entry' }
+          (Get-ItemProperty $reg) | Format-List DisplayName, DisplayVersion, UninstallString, InstallLocation, EstimatedSize
+          "uninstall.exe: {0:N1} MB, app: {1:N1} MB" -f ((Get-Item $unins).Length / 1MB), ((Get-Item $exe).Length / 1MB)
+          $app = Start-Process $exe -PassThru
           Start-Sleep -Seconds 6
-          if ($p.HasExited) { throw 'installed app exited right after start' }
-          "installed app is running (pid $($p.Id))"
-          Stop-Process $p -Force
-          Start-Process (Join-Path $dir 'unins000.exe') -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
-          for ($i = 0; $i -lt 30 -and (Test-Path $exe); $i++) { Start-Sleep -Seconds 1 }
-          if (Test-Path $exe) { throw 'uninstall left the exe behind' }
-          'installer ok: installs, starts, uninstalls'
+          if ($app.HasExited) { throw 'installed app exited right after start' }
+          "installed app is running (pid $($app.Id))"
+          # установка поверх запущенной программы (обновление) должна её закрыть и заменить
+          $p = Start-Process $setup -ArgumentList '/S' -Wait -PassThru
+          if ($p.ExitCode) { Log; throw "update over running app failed, code $($p.ExitCode)" }
+          Start-Sleep -Seconds 1
+          if (-not $app.HasExited) { Stop-Process $app -Force; throw 'update did not close the running app' }
+          'update over running app ok'
+
+          # 2. тихое удаление
+          Start-Process $unins -ArgumentList '/S' -Wait
+          if (-not (WaitFor { Gone } 30)) { Log; throw 'silent uninstall left something behind' }
+          'silent install/update/uninstall ok'
+
+          # 3. установка через окно (само нажимает «Установить»)
+          $w = Start-Process $setup -ArgumentList '--auto' -PassThru
+          Start-Sleep -Seconds 2.2
+          Shot 'live-installing'
+          if (-not (WaitFor { (Test-Path $exe) -and (Test-Path $unins) -and (Test-Path $reg) } 40)) { Log; throw 'window install did not finish' }
+          Start-Sleep -Seconds 2
+          Shot 'live-done'
+          [void]$w.CloseMainWindow()
+          if (-not $w.WaitForExit(10000)) { $w.Kill() }
+
+          # 4. удаление через окно
+          $u = Start-Process $unins -ArgumentList '--auto' -PassThru
+          Start-Sleep -Seconds 3.2
+          Shot 'live-removing'
+          if (-not (WaitFor { Gone } 40)) { Log; throw 'window uninstall left something behind' }
+          Start-Sleep -Seconds 2
+          Shot 'live-removed'
+          Get-Process | Where-Object { $_.ProcessName -like 'sc-client-uninstall*' } | Stop-Process -Force -ErrorAction SilentlyContinue
+          'installer ok: installs, updates, starts, uninstalls (silent and window)'
 
       - name: Smoke test (starts, plays a real link, memory)
         shell: pwsh
